@@ -120,7 +120,7 @@ connecting path and let you inspect saved judgments before making a correction.
 [Judgment integrity](docs/REVIEW-INTEGRITY.md) keeps persisted state, history and
 attribution consistent. Label shortcuts obey the same eligibility checks as Save;
 unavailable images can be retried without losing edits.
-[Model selection and saved rules](docs/MODEL-RULE-CONTRACT.md) bind configured
+[Model selection and saved rules](.agents/MODEL-RULE-CONTRACT.md) bind configured
 inference to the requested bundle and interpret saved scores using their checked
 recorded thresholds, with explicit mismatch and historical-evidence recovery.
 [Artifact snapshot checks](docs/ARTIFACT-SNAPSHOTS.md) keep catalog results and

@@ -241,7 +241,7 @@ CF24 and the bounded SC06 saved-rule contract are complete in
 [COMPLETED](docs/COMPLETED.md#model-rule-contract-0190). Configured models are
 checked against their requested identity; saved scores use complete verified
 recorded rules. Original tasks and qualification are archived. See
-[the operating guide](docs/MODEL-RULE-CONTRACT.md). Broader SC06 schema-reader work
+[the operating guide](.agents/MODEL-RULE-CONTRACT.md). Broader SC06 schema-reader work
 remains queued, and human acceptance remains separate and open.
 
 <a id="review-evidence-integrity"></a>
