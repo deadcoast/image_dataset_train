@@ -1,5 +1,14 @@
 // Receipt discovery is live; the QA snapshot and its pilot judgments stay separate.
 let trainingState = null, trainingRequest = 0;
+let trainingCopiesReady = false;
+const importCommandCopy = createCopyControl($("copyTrainingCommand"), $("trainingCommand"), $("trainingCopyStatus"));
+const trainingExportCopy = createPathCopy($("trainingExport"), "export folder");
+const receiptPathCopy = createPathCopy($("receiptPath"), "selected receipt folder");
+$("trainingShell").value = "powershell";
+function clearTrainingCopies() {
+  trainingCopiesReady = false;
+  importCommandCopy.set("", null); trainingExportCopy.set("", null); receiptPathCopy.set("", null);
+}
 const trainingLabels = {
   passed: "Passed", failed: "Failed", not_checked: "Not checked",
   no_current_receipt: "No current receipt", invalid: "Invalid receipt",
@@ -9,6 +18,7 @@ const trainingLabels = {
 function showReceipt() {
   const receipt = trainingState.receipts.find(item => item.id === $("receiptSelect").value);
   $("receiptDetail").hidden = !receipt;
+  receiptPathCopy.set(trainingCopiesReady ? receipt?.path : "", receipt ? receipt.id + ":" + receipt.receipt_run_sha256 : null);
   if (!receipt) return;
   const result = receipt.result;
   text("receiptHeading", (trainingLabels[receipt.status] || receipt.status) +
@@ -19,7 +29,6 @@ function showReceipt() {
     ["failed", "invalid"].includes(receipt.status));
   text("receiptDate", receipt.completed_at || "Unknown");
   text("receiptPin", `${result.release || "Unknown release"} · ${result.revision || "Unknown revision"}`);
-  text("receiptPath", receipt.path);
   text("receiptResult", JSON.stringify(result, null, 2));
   $("receiptSplits").replaceChildren();
   Object.entries(result.splits || {}).forEach(([split, counts]) => {
@@ -39,18 +48,23 @@ function showReceipt() {
   });
 }
 function trainingCommand() {
-  text("trainingCopyStatus", "");
-  $("trainingCommand").value = trainingState?.commands?.[$("trainingShell").value] || "";
+  const shell = $("trainingShell").value;
+  importCommandCopy.set(trainingCopiesReady ? trainingState?.commands?.[shell] : "",
+    trainingCopiesReady ? trainingState.export + ":" + trainingState.export_run_sha256 + ":" + shell : null);
 }
-async function loadTraining() {
-  const ticket = ++trainingRequest, preferred = $("receiptSelect").value;
-  $("refreshTraining").disabled = true;
-  status("trainingMessage", "Checking export and recorded imports…");
-  try {
-    const result = await api("api/training");
-    if (ticket !== trainingRequest) return;
+function renderTrainingPilot(pilot, error) {
+  if (pilot && pilot.revision < pilotProgressRevision) return;
+  if (pilot) showProgress(pilot, false);
+  else { showPilotUnavailable(); qualificationNavigation?.assessmentUnavailable(error); }
+  text("trainingPilot", !pilot ? "Pilot assessment unavailable" : pilot.conclusion ? `${pilot.conclusion.verdict.replaceAll("_", " ")} · ${assessmentKind(pilot.conclusion)}` : "No conclusion recorded");
+  const kinds = pilot?.reviewer_kinds || {};
+  text("trainingPilotProgress", pilot ? `${pilot.assessed_images} of ${pilot.pilot_images} images assessed · ${kinds.human || 0} human / ${kinds.assistant || 0} assistant / ${kinds.unknown || 0} unknown. ${pilot.human_accepted ? "Human acceptance recorded." : "Human acceptance not established."} Applies to this QA snapshot only.` :
+    (error || "Refresh qualification when this report's assessment is available.") + " Human acceptance is not established.");
+}
+function renderTraining(result, preferred = $("receiptSelect").value, exact = false) {
     trainingState = result;
     const exported = result.status !== "not_export";
+    clearTrainingCopies(); trainingCopiesReady = exported;
     $("trainingContent").hidden = !exported;
     $("trainingIndicator").hidden = !exported;
     if (!exported) {
@@ -63,11 +77,8 @@ async function loadTraining() {
     text("exportIntegrity", result.verification ? "Verified" : "Unavailable or changed");
     text("exportCounts", result.verification ? `${result.verification.images} images · ${result.verification.groups} groups` : result.error);
     text("trainingOutcome", label);
-    const pilot = result.pilot_assessment;
-    text("trainingPilot", pilot.conclusion ? `${pilot.conclusion.verdict.replaceAll("_", " ")} · ${assessmentKind(pilot.conclusion)}` : "No conclusion recorded");
-    const kinds = pilot.reviewer_kinds || {};
-    text("trainingPilotProgress", `${pilot.assessed_images} of ${pilot.pilot_images} images assessed · ${kinds.human || 0} human / ${kinds.assistant || 0} assistant / ${kinds.unknown || 0} unknown. ${pilot.human_accepted ? "Human acceptance recorded." : "Human acceptance not established."} Applies to this QA snapshot only.`);
-    text("trainingExport", result.export);
+    renderTrainingPilot(result.pilot_assessment, result.pilot_assessment_error);
+    trainingExportCopy.set(result.export, result.export_run_sha256);
     text("trainingExportHash", result.export_run_sha256 || "Not verified");
     text("trainingPin", `${result.pin.release} · ${result.pin.revision}`);
     text("trainingDependencyPin", result.pin.requirements_sha256);
@@ -83,8 +94,26 @@ async function loadTraining() {
     $("receiptSelection").hidden = !result.receipts.length;
     $("noReceipts").hidden = !!result.receipts.length;
     $("receiptSelect").value = result.receipts.some(item => item.id === preferred) ? preferred :
-      result.latest_receipt || result.receipts[0]?.id || "";
+      exact ? "" : result.latest_receipt || result.receipts[0]?.id || "";
     showReceipt(); trainingCommand();
+}
+function showQualificationReceipt(result, target) {
+  const matches = result.receipts.filter(item => item.id === target.id);
+  const fields = ["id", "path", "receipt_run_sha256", "receipt_result_sha256", "status", "integrity", "exact_export", "current_pin"];
+  if (matches.length !== 1 || fields.some(name => matches[0][name] !== target[name]))
+    throw new Error("The exact receipt changed or is unavailable. Refresh qualification before opening it.");
+  ++trainingRequest; $("refreshTraining").disabled = false;
+  renderTraining(result, target.id, true);
+}
+async function loadTraining() {
+  const ticket = ++trainingRequest, preferred = $("receiptSelect").value;
+  clearTrainingCopies();
+  $("refreshTraining").disabled = true;
+  status("trainingMessage", "Checking export and recorded imports…");
+  try {
+    const result = await api("api/training");
+    if (ticket !== trainingRequest) return;
+    renderTraining(result, preferred);
   } catch (error) {
     if (ticket !== trainingRequest) return;
     $("trainingContent").hidden = true;
@@ -96,9 +125,5 @@ if (data.session) {
   $("refreshTraining").onclick = loadTraining;
   $("receiptSelect").onchange = showReceipt;
   $("trainingShell").onchange = trainingCommand;
-  $("copyTrainingCommand").onclick = async () => {
-    try { await navigator.clipboard.writeText($("trainingCommand").value); text("trainingCopyStatus", "Copied"); }
-    catch { $("trainingCommand").focus(); $("trainingCommand").select(); text("trainingCopyStatus", "Command selected. Copy it to your terminal."); }
-  };
   if (data.summary.split_state === "published") loadTraining();
 }

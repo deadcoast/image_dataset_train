@@ -14,6 +14,7 @@ from pathlib import Path
 from PIL import Image, UnidentifiedImageError
 
 from image_dataset_train.config import ValidationConfig
+from image_dataset_train.progress import ProgressObserver, observed_work
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
 
@@ -132,11 +133,16 @@ def _inspect_image(path: Path, row: Record, config: ValidationConfig) -> None:
         row.decision = "review"
 
 
+@observed_work("inventory")
 def scan(
     source: Path,
     config: ValidationConfig,
     progress: Callable[[int], None] | None = None,
+    *,
+    on_progress: ProgressObserver | None = None,
 ) -> list[Record]:
+    work = on_progress
+    work.define("inspected_files", "files")
     source = source.resolve(strict=True)
     if not source.is_dir():
         raise ValueError(f"source must be a directory: {source}")
@@ -167,6 +173,7 @@ def scan(
             row.decision, row.reasons = "error", ["file_read_error"]
             row.error = f"{type(exc).__name__}: {exc}"
         finally:
+            work.update("inspected_files", len(records))
             if progress:
                 progress(len(records))
 

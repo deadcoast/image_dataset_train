@@ -7,10 +7,10 @@ import hashlib
 import json
 import os
 import re
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from image_dataset_train.atomic_json import atomic_json as atomic_json
 from image_dataset_train.inventory import file_sha256
 
 
@@ -68,15 +68,6 @@ def read_labels(path: Path) -> list[Label]:
 
 def fingerprint(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
-
-
-def atomic_json(path: Path, value: object) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(prefix=".pending-", dir=path.parent)
-    with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
-        json.dump(value, stream, ensure_ascii=False, sort_keys=True, indent=2)
-        stream.write("\n")
-    os.replace(temporary, path)
 
 
 def _selection(model: str, revision: str | None) -> tuple[ModelSpec, str]:

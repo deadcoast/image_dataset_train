@@ -611,6 +611,2047 @@ def exercise_judgment_integrity(root, config, report, workspace):
     return result
 
 
+def exercise_durable_json(root, home):
+    """Qualify installed persistence and failure recovery on owned, generated data."""
+    import errno
+    import importlib
+    from unittest.mock import patch
+
+    from image_dataset_train import diagnostics, model_bundle, operations, preferences, tagging
+    from image_dataset_train.diagnostics import EventLog, failure_text
+
+    primitive = importlib.import_module("image_dataset_train.atomic_json")
+    writer = primitive.atomic_json
+    fixture = root / "durable JSON fixture [猫]"
+    fixture.mkdir()
+    protected = fixture / ".pending-unrelated"
+    protected.write_bytes(b"unrelated pending artifact; never owned by this write\n")
+    protected_sha = digest(protected)
+    target = fixture / "metadata.json"
+    old = {"z": [True, None, 2.5], "a": "猫\ncaption"}
+    new = {"a": "revised café", "z": [False, 4]}
+    expected = (json.dumps(old, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode()
+    checks = []
+
+    def record(name, **details):
+        checks.append({"name": name, "status": "passed", **details})
+
+    for module in (diagnostics, model_bundle, operations, preferences, tagging):
+        assert module.atomic_json is writer
+        module.atomic_json(target, old)
+        assert target.read_bytes() == expected
+        record("compatible writer: " + module.__name__)
+
+    for stage, error in (
+        ("fsync", OSError(errno.EIO, "Generated synchronization interruption")),
+        ("replace", PermissionError(errno.EACCES, "Generated replacement interruption")),
+    ):
+        before = snapshot(fixture)
+        with patch.object(primitive.os, stage, side_effect=error):
+            try:
+                writer(target, new)
+            except OSError as caught:
+                assert caught is error
+            else:
+                raise AssertionError(f"Installed writer ignored injected {stage} failure")
+        after = snapshot(fixture)
+        if stage == "fsync":
+            assert after == before
+        else:
+            assert target.read_bytes() == expected
+            assert all(after[name] == value for name, value in before.items())
+            retained_names = set(after) - set(before)
+            assert len(retained_names) == 1
+            assert next(iter(retained_names)).startswith(".pending-")
+        message = failure_text(error, EventLog(home, enabled=False))
+        assert str(target) in message
+        record(
+            stage + " failure preserves destination with explicit cleanup or retention",
+            error=message,
+        )
+
+    before = snapshot(fixture)
+    try:
+        writer(target, {"unsupported": object()})
+    except TypeError as error:
+        assert str(target) in failure_text(error, EventLog(home, enabled=False))
+    else:
+        raise AssertionError("Unsupported JSON value was silently accepted")
+    assert snapshot(fixture) == before
+    record("serialization failure preserves destination and cleans temporary")
+
+    primary = OSError(errno.EIO, "Generated primary sync failure")
+    cleanup = PermissionError(errno.EACCES, "Generated temporary cleanup failure")
+    real_unlink = Path.unlink
+
+    def fail_owned_unlink(path, *args, **kwargs):
+        if path.parent == fixture and path.name.startswith(".pending-") and path != protected:
+            raise cleanup
+        return real_unlink(path, *args, **kwargs)
+
+    earlier_pending = set(fixture.glob(".pending-*"))
+    with (
+        patch.object(primitive.os, "fsync", side_effect=primary),
+        patch.object(Path, "unlink", fail_owned_unlink),
+    ):
+        try:
+            writer(target, new)
+        except OSError as caught:
+            assert caught is primary and caught.errno == errno.EIO
+        else:
+            raise AssertionError("Cleanup replaced or suppressed the original write failure")
+    retained = list(set(fixture.glob(".pending-*")) - earlier_pending)
+    assert len(retained) == 1 and target.read_bytes() == expected
+    retained_sha = digest(retained[0])
+    message = failure_text(primary, EventLog(home, enabled=False))
+    assert str(retained[0]) in message and "Generated primary sync failure" in message
+    writer(target, new)
+    assert json.loads(target.read_text(encoding="utf-8")) == new
+    assert digest(retained[0]) == retained_sha and digest(protected) == protected_sha
+    record(
+        "cleanup failure retains original error and exact artifact; retry preserves it",
+        error=message,
+    )
+
+    interruption_dir = fixture / "replacement interruption"
+    interruption_dir.mkdir()
+    interrupted_target = interruption_dir / "state.json"
+    writer(interrupted_target, old)
+    cancellation = KeyboardInterrupt("Generated interruption after real replacement")
+    reused = []
+    real_replace = primitive.os.replace
+
+    def publish_then_interrupt(source, destination):
+        real_replace(source, destination)
+        reused.append(Path(source))
+        Path(source).write_bytes(b"foreign pending content after publication\n")
+        raise cancellation
+
+    with patch.object(primitive.os, "replace", side_effect=publish_then_interrupt):
+        try:
+            writer(interrupted_target, new)
+        except KeyboardInterrupt as caught:
+            assert caught is cancellation
+        else:
+            raise AssertionError("Publication interruption was silently accepted")
+    assert json.loads(interrupted_target.read_text(encoding="utf-8")) == new
+    assert (
+        len(reused) == 1
+        and reused[0].read_bytes() == b"foreign pending content after publication\n"
+    )
+    message = failure_text(cancellation, EventLog(home, enabled=False))
+    assert str(interrupted_target) in message and str(reused[0]) in message
+    record(
+        "post-publication interruption preserves published bytes and reused pending name",
+        error=message,
+    )
+
+    settings = preferences.Preferences(fixture / "settings")
+    first, second = fixture / "first source", fixture / "second source"
+    first.mkdir()
+    second.mkdir()
+    settings.save_default(first)
+    settings_before = snapshot(settings.home)
+    with patch.object(primitive.os, "fsync", side_effect=OSError("Generated settings failure")):
+        try:
+            settings.save_default(second)
+        except OSError:
+            pass
+        else:
+            raise AssertionError("Settings changed despite a failed durable write")
+    assert snapshot(settings.home) == settings_before and settings.default_path == first
+    assert preferences.Preferences.load(settings.home).default_path == first
+    settings.save_default(second)
+    assert preferences.Preferences.load(settings.home).default_path == second
+    record("settings failure preserves disk and in-memory selection; retry succeeds")
+
+    report = fixture / "operation"
+    report.mkdir()
+    operation = operations.Result("tag", first, False, [], report=report)
+    operations._save_result(operation, "running")
+    prior = snapshot(report)
+    with patch.object(primitive.os, "replace", side_effect=OSError("Generated receipt failure")):
+        try:
+            operations._save_result(operation, "completed")
+        except OSError:
+            pass
+        else:
+            raise AssertionError("An incomplete operation receipt was published")
+    after = snapshot(report)
+    assert all(after[name] == value for name, value in prior.items())
+    pending_receipts = set(after) - set(prior)
+    assert len(pending_receipts) == 1 and next(iter(pending_receipts)).startswith(".pending-")
+    operations._save_result(operation, "completed")
+    assert all(digest(report / name) == after[name] for name in pending_receipts)
+    receipt = json.loads((report / "operation.json").read_text(encoding="utf-8"))
+    assert receipt["status"] == "completed" and receipt["changed"] == 0
+    assert receipt["source"] == str(first) and receipt["action"] == "tag"
+    record("operation receipt failure preserves prior status and metadata; retry succeeds")
+
+    assert digest(protected) == protected_sha and digest(retained[0]) == retained_sha
+    result = {
+        "status": "passed",
+        "checks": checks,
+        "assertions": {"passed": len(checks), "total": len(checks)},
+        "original_destinations_preserved": True,
+        "preservation_scope": (
+            "Failures before publication; completed replacement survives cancellation"
+        ),
+        "caller_compatibility_checked": True,
+        "retained_temporary": str(retained[0]),
+        "retained_temporary_sha256": retained_sha,
+        "unrelated_pending_sha256": protected_sha,
+        "human_acceptance": False,
+        "power_loss_tested": False,
+        "concurrent_writer_coordination_claimed": False,
+    }
+    save(fixture / "qualification.json", result)
+    return result
+
+
+def exercise_immutable_configuration(root, home):
+    """Exercise installed immutable settings against a preserved legacy rule identity."""
+    from dataclasses import FrozenInstanceError, replace
+
+    import numpy as np
+
+    from image_dataset_train.captions import CAPTION_VERSION, caption_record, rules_identity
+    from image_dataset_train.config import (
+        CaptionConfig,
+        Config,
+        ValidationConfig,
+        config_values,
+        load_config,
+    )
+    from image_dataset_train.model_bundle import Label
+    from image_dataset_train.preparation import _config, _digest, _settings, _write_config
+    from image_dataset_train.saved_caption_rules import resolve_saved_caption_rules
+    from image_dataset_train.scored_runs import ScoredRun
+    from image_dataset_train.tagging import _publish
+
+    fixture = root / "immutable configuration [猫]"
+    fixture.mkdir()
+    home_before = snapshot(home)
+    checks = []
+
+    def record(name):
+        checks.append({"name": name, "status": "passed"})
+
+    inputs = {
+        "drop_tags": ["blue_hair", "blue_hair"],
+        "tag_thresholds": {"blue_hair": 0.7},
+        "trigger": "  portrait  ",
+        "force_tags": ["hand   drawn", "猫"],
+        "subset_rules": [{"name": "portrait", "any_tags": ["blue_hair"]}],
+    }
+    expected = {
+        "general_threshold": None,
+        "character_threshold": 0.85,
+        "keep_characters": False,
+        "uncertainty_margin": 0.05,
+        "drop_tags": ["blue_hair", "blue_hair"],
+        "tag_thresholds": {"blue_hair": 0.7},
+        "trigger": "portrait",
+        "force_tags": ["hand drawn", "猫"],
+        "subset_rules": [
+            {
+                "name": "portrait",
+                "all_tags": [],
+                "any_tags": ["blue_hair"],
+                "none_tags": [],
+                "expect_tags": [],
+            }
+        ],
+    }
+    # Captured from the preserved 0.26 implementation, not recomputed by this writer.
+    legacy_identity = "742b119088e5794e8b80552266dea624aa07df0e2dc76f952cf1a6cb206847fe"
+    rules = CaptionConfig(**inputs)
+    assert config_values(rules) == expected
+    assert rules_identity(rules, 0.5) == legacy_identity
+    record("legacy rule values, normalization, order, duplicates and hash preserved")
+
+    inputs["drop_tags"].clear()
+    inputs["tag_thresholds"]["blue_hair"] = 0.1
+    inputs["force_tags"].append("changed")
+    inputs["subset_rules"][0]["any_tags"].clear()
+    inputs["subset_rules"].clear()
+    assert config_values(rules) == expected and rules_identity(rules, 0.5) == legacy_identity
+    record("input aliases cannot change nested validated values")
+
+    mutations = (
+        lambda: setattr(rules, "trigger", "changed"),
+        lambda: rules.tag_thresholds.__setitem__("blue_hair", 0.1),
+        lambda: rules.drop_tags.append("changed"),
+        lambda: rules.subset_rules[0].any_tags.append("changed"),
+    )
+    for mutation in mutations:
+        try:
+            mutation()
+        except (FrozenInstanceError, AttributeError, TypeError):
+            pass
+        else:
+            raise AssertionError("Installed configuration accepted an in-place mutation")
+    assert config_values(rules) == expected
+    record("direct and nested mutations rejected")
+
+    detached = config_values(rules)
+    detached["drop_tags"].clear()
+    detached["tag_thresholds"]["blue_hair"] = 0.2
+    detached["subset_rules"][0]["any_tags"].clear()
+    assert config_values(rules) == expected
+    changed = replace(rules, force_tags=["new phrase"])
+    assert list(changed.force_tags) == ["new phrase"]
+    assert config_values(rules) == expected
+    try:
+        replace(rules, tag_thresholds={"blue_hair": 2.0})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Replacement bypassed configuration validation")
+    record("detached serialization and separately validated replacement")
+
+    config = Config(
+        source=fixture / "source",
+        runs=fixture / "runs",
+        models=fixture / "models",
+        scores=fixture / "scores",
+        reviews=fixture / "reviews",
+        exports=fixture / "exports",
+        validation=ValidationConfig(),
+        captions=rules,
+    )
+    for section in ("validation", "tagging", "captions", "export"):
+        try:
+            replace(config, **{section: {}})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"Unvalidated mutable {section} entered the root configuration")
+    assert replace(config, captions=changed).captions == changed
+    assert config_values(config.captions) == expected
+    record("root configuration requires validated settings and accepts explicit replacement")
+    settings = _settings(config)
+    assert _settings(_config(settings)) == settings
+    target = fixture / "config.toml"
+    _write_config(target, config)
+    loaded = load_config(target)
+    assert _settings(loaded) == settings
+    assert _digest(_settings(loaded)) == _digest(settings)
+    record("preparation checkpoint and TOML roundtrips retain settings identity")
+
+    labels = [Label(0, "blue_hair", 0), Label(1, "general", 9), Label(2, "character", 4)]
+    metadata = {
+        "caption_version": CAPTION_VERSION,
+        "caption_rules": expected,
+        "default_general_threshold": 0.5,
+        "caption_rules_sha256": legacy_identity,
+    }
+    saved = resolve_saved_caption_rules(metadata, labels)
+    assert saved.rules_sha256 == legacy_identity and config_values(saved.rules) == expected
+    record("historical saved rules retain their recorded meaning and identity")
+
+    scores = np.asarray([0.8, 0.1, 0.9], dtype=np.float32)
+    trace = {}
+    caption = caption_record(labels, scores, rules, 0.5, trace=trace)
+    assert caption["caption_rules_sha256"] == legacy_identity
+    assert caption["caption_additions"] == {
+        "trigger": "portrait",
+        "force_tags": ["hand drawn", "猫"],
+    }
+    assert json.loads(json.dumps(caption)) == caption
+    assert json.loads(json.dumps(trace)) == trace
+    caption["caption_additions"]["force_tags"].clear()
+    assert config_values(rules) == expected
+    record("caption and trace payloads retain detached JSON array/object shapes")
+
+    content = hashlib.sha256(b"owned immutable configuration fixture").hexdigest()
+    scored_path = _publish(
+        fixture / "scored",
+        [{"source_path": "sample.png", "sha256": content, "decision": "tagged"}],
+        {content: scores},
+        labels,
+        {"stage": "tagging", "source": str(config.source), "inventory_manifest_sha256": "a" * 64},
+        {},
+        rules,
+        0.5,
+    )
+    scored = ScoredRun(scored_path)
+    assert scored.metadata["caption_rules"] == expected
+    assert (
+        resolve_saved_caption_rules(scored.metadata, scored.labels).rules_sha256 == legacy_identity
+    )
+    assert config_values(rules) == expected and snapshot(home) == home_before
+    record("tagging publication and scored-run loading preserve rules and home state")
+    result = {
+        "status": "passed",
+        "checks": checks,
+        "assertions": {"passed": len(checks), "total": len(checks)},
+        "legacy_rules_sha256": legacy_identity,
+        "config": str(target),
+        "settings_sha256": _digest(settings),
+        "scored_run": str(scored_path),
+        "input_aliases_isolated": True,
+        "nested_mutation_rejected": True,
+        "serialized_contract_preserved": True,
+        "home_preserved": True,
+        "human_acceptance": False,
+        "real_model_inference": False,
+    }
+    save(fixture / "qualification.json", result)
+    return result
+
+
+def exercise_preparation_readiness(commands, dataset, root, home):
+    """Installed read-only preview using generated images and local model artifacts."""
+    from PIL import Image
+
+    from image_dataset_train.cli import build_parser
+    from image_dataset_train.config import Config, ExportConfig, TaggingConfig, ValidationConfig
+    from image_dataset_train.model_bundle import bundle_path
+    from image_dataset_train.preparation import _write_config, preparation_config
+    from image_dataset_train.review_selection import command
+
+    fixture = root / "preparation readiness [猫's]"
+    source, workspace = fixture / "source", fixture / "prepared"
+    source.mkdir(parents=True)
+    Image.new("RGB", (256, 320), "red").save(source / "captioned.png")
+    Image.new("RGB", (320, 256), "blue").save(source / "uncaptioned.png")
+    sidecar = source / "captioned.txt"
+    sidecar.write_text("\ufeffgenerated fixture\nsecond line\n", encoding="utf-8")
+    shared = fixture / "shared"
+    config = preparation_config(
+        source,
+        workspace,
+        base=Config(
+            source=source,
+            runs=workspace / "runs",
+            validation=ValidationConfig(),
+            models=shared / "models",
+            scores=shared / "scores",
+            reviews=shared / "reviews",
+            exports=workspace / "exports",
+            tagging=TaggingConfig(device="cpu", batch_size=3),
+            export=ExportConfig(resolution=256, validation_ratio=0.2),
+        ),
+    )
+    config_path = fixture / "settings [猫's].toml"
+    _write_config(config_path, config)
+    checks = []
+
+    def protected():
+        # File bytes/mtimes and directory membership; access times are excluded.
+        state = {}
+        for target in (fixture, home):
+            state[str(target)] = {
+                "exists": target.exists(),
+                "entries": {
+                    path.relative_to(target).as_posix(): (
+                        {
+                            "kind": "file",
+                            "sha256": digest(path),
+                            "mtime_ns": path.stat().st_mtime_ns,
+                        }
+                        if path.is_file()
+                        else {"kind": "directory"}
+                    )
+                    for path in sorted(target.rglob("*"))
+                },
+            }
+        return state
+
+    def arguments(*, captions="existing", offline=True, new=False, selected_workspace=workspace):
+        values = [
+            dataset,
+            "prepare",
+            source,
+            "--workspace",
+            selected_workspace,
+            "--config",
+            config_path,
+            "--captions",
+            captions,
+            "--device",
+            "cpu",
+            "--batch-size",
+            "3",
+            "--resolution",
+            "256",
+            "--validation-ratio",
+            "0.2",
+            "--max-distance",
+            "3",
+            "--sample-size",
+            "2",
+            "--dryrun",
+            "--json",
+        ]
+        if offline:
+            values.append("--offline")
+        if new:
+            values.append("--new")
+        return values
+
+    def inspect(argv, *, expect=0, json_output=True):
+        before = protected()
+        result = commands.run(argv, expect=expect)
+        assert protected() == before, "Readiness preview changed protected application roots"
+        if expect or not json_output:
+            return result
+        value = json.loads(result.stdout)
+        assert value["dry_run"] and value["source_files_changed"] is False
+        assert value["inference_performed"] is value["caption_accuracy_established"] is False
+        assert value["readiness"]["schema_version"] == 1
+        return value
+
+    def check_commands(value, *, new=False):
+        observation = value["readiness"]["commands"]
+        assert observation["status"] == "available" and len(observation["items"]) >= 2
+        repeated, execution = observation["items"][:2]
+        for index, action in enumerate((repeated, execution)):
+            argv = action["argv"]
+            parsed = build_parser().parse_args(argv[1:])
+            assert parsed.command == "prepare" and parsed.source.resolve() == source.resolve()
+            assert parsed.workspace.resolve() == workspace.resolve()
+            assert parsed.config.resolve() == config_path.resolve()
+            assert parsed.offline and parsed.new is new and parsed.dryrun is (index == 0)
+            assert parsed.max_distance == 3 and parsed.sample_size == 2
+            assert parsed.batch_size == 3 and parsed.device == "cpu"
+            assert parsed.resolution == 256 and parsed.validation_ratio == 0.2
+            assert "''" in action["powershell"] and "猫" in action["powershell"]
+            assert action["posix"] and "fetch-model" not in argv
+        return repeated
+
+    existing = inspect(arguments())
+    readiness = existing["readiness"]
+    assert readiness["model"]["status"] == "not_required"
+    counts = readiness["captions"]["counts"]
+    assert counts["eligible_images"] == 2 and counts["valid_sidecar"] == 1
+    assert counts["unavailable"] == counts["anticipated_policy_exclusions"] == 1
+    assert readiness["status"] == "no_known_blocker"
+    assert readiness["workspace"]["status"] == "new"
+    assert not workspace.exists() and not shared.exists()
+    checks.append("mixed_existing_captions_predict_exclusion_without_false_collection_blocker")
+
+    roles = {row["role"]: row for row in readiness["destinations"]}
+    assert Path(roles["models"]["path"]) == config.models
+    assert Path(roles["scores"]["path"]) == config.scores
+    assert Path(roles["reviews"]["path"]) == config.reviews
+    assert Path(roles["runs"]["path"]) == config.runs
+    assert Path(roles["exports"]["path"]) == config.exports
+    assert roles["scores"]["required_access"] == "not_required"
+    storage = readiness["storage"]
+    assert storage["source_images"]["bytes"] == sum(p.stat().st_size for p in source.glob("*.png"))
+    assert storage["source_images"]["complete"] and storage["source_images"]["files_measured"] == 2
+    assert storage["local_model"]["status"] == "not_required"
+    assert storage["total_required_bytes"] is None and storage["capacity_guaranteed"] is False
+    verified_ids = [
+        v["volume_id"] for v in storage["volumes"] if v["identity_status"] == "verified"
+    ]
+    assert len(verified_ids) == len(set(verified_ids))
+    assert storage["estimates"][0]["bytes"] == storage["source_images"]["bytes"]
+    checks.append("custom_shared_destinations_and_scoped_storage_without_additive_capacity_claim")
+
+    repeated = check_commands(existing)
+    replayed = inspect([dataset, *repeated["argv"][1:]])
+    for name in ("captions", "model", "workspace", "commands", "options", "findings"):
+        assert replayed["readiness"][name] == readiness[name], name
+    check_commands(inspect(arguments(new=True)), new=True)
+    text_result = inspect([arg for arg in arguments() if arg != "--json"], json_output=False)
+    assert "Readiness:" in text_result.stdout and str(source) in text_result.stdout
+    native_command = command("", [arg for arg in repeated["argv"] if arg != "--json"])[
+        "powershell" if os.name == "nt" else "posix"
+    ]
+    assert native_command in text_result.stdout
+    checks.append("exact_replay_execute_new_and_native_shell_commands_with_json_text_parity")
+
+    offline = inspect(arguments(captions="model"))["readiness"]
+    assert offline["model"]["status"] == "unavailable_offline"
+    assert offline["status"] == "action_needed"
+    assert offline["captions"]["counts"]["generation_required"] == 1
+    assert offline["storage"]["local_model"]["bytes"] is None
+    assert offline["commands"]["items"][1]["argv"].count("--offline") == 1
+    online = inspect(arguments(captions="model", offline=False))["readiness"]
+    assert online["model"]["status"] == "download_required"
+    assert not config.models.exists() and not workspace.exists()
+    checks.append(
+        "online_missing_model_is_download_requirement_offline_blocker_preserves_original_request"
+    )
+
+    original_model = bundle_path(root / "cache readiness fixture/models", config.tagging.model)
+    local_model = bundle_path(config.models, config.tagging.model)
+    local_model.mkdir(parents=True)
+    for name in ("model.json", "model.onnx", "selected_tags.csv"):
+        shutil.copyfile(original_model / name, local_model / name)
+    verified = inspect(arguments(captions="model"))["readiness"]
+    assert (
+        verified["model"]["status"] == "verified" and verified["model"]["runtime_checked"] is False
+    )
+    measured = verified["storage"]["local_model"]
+    assert measured["status"] == "measured" and measured["complete"]
+    assert measured["files_measured"] == 3
+    assert measured["bytes"] == sum(path.stat().st_size for path in local_model.iterdir())
+    checks.append("pinned_generated_local_bundle_integrity_and_exact_logical_bytes_without_runtime")
+
+    (local_model / "model.onnx").write_bytes(b"deliberately corrupted generated fixture")
+    corrupt = inspect(arguments(captions="model"))["readiness"]
+    assert corrupt["model"]["status"] == "invalid" and corrupt["status"] == "action_needed"
+    ignored = inspect(arguments())["readiness"]
+    assert ignored["model"]["status"] == "not_required"
+    checks.append("corrupt_artifacts_retained_existing_caption_mode_ignores_irrelevant_model")
+
+    sidecar.write_bytes(b"\xff\x00")
+    unusable = inspect(arguments())["readiness"]
+    assert unusable["status"] == "action_needed"
+    assert any(item["code"] == "no_usable_images" for item in unusable["findings"])
+    checks.append("all_unusable_existing_captions_explain_blocker_without_repair")
+
+    obstruction = fixture / "blocked workspace"
+    obstruction.write_text("retained obstruction", encoding="utf-8")
+    blocked = inspect(arguments(selected_workspace=obstruction))["readiness"]
+    assert blocked["status"] == "action_needed"
+    assert any(item["code"] == "destination_obstructed" for item in blocked["findings"])
+    invalid_args = arguments()
+    invalid_args[invalid_args.index("--max-distance") + 1] = "65"
+    inspect(invalid_args, expect=2)
+    checks.append("obstructed_destination_and_invalid_arguments_remain_observational_without_logs")
+
+    assert not workspace.exists() and not config.scores.exists() and not config.reviews.exists()
+    result = {
+        "status": "passed",
+        "checks": checks,
+        "assertions": {"passed": len(checks), "total": len(checks)},
+        "source_application_roots_preserved": True,
+        "exact_commands_checked": True,
+        "no_inference_or_fetch": True,
+        "human_acceptance": False,
+        "limits": [
+            "Generated fixtures; no model quality or human acceptance claim.",
+            "Filesystem observations do not guarantee future permission or capacity.",
+        ],
+    }
+    save(root / "preparation-readiness.json", result)
+    return result
+
+
+def exercise_storage_inventory(commands, dataset, root, home):
+    """Installed inventory of registered generated jobs, shared files and recovery evidence."""
+    from PIL import Image
+
+    from image_dataset_train.collection_registry import CollectionRegistry
+    from image_dataset_train.config import Config, ExportConfig, ValidationConfig
+    from image_dataset_train.model_bundle import MODELS, bundle_path, fingerprint
+    from image_dataset_train.preparation import prepare_directory
+
+    fixture = root / "storage inventory [猫's]"
+    owned_home, shared = fixture / "home", fixture / "shared"
+    fixture.mkdir()
+    registry = CollectionRegistry(owned_home)
+    workspaces, sources, registrations = [], [], []
+    for number in range(2):
+        source = fixture / f"source-{number}"
+        workspace = fixture / f"workspace-{number}"
+        source.mkdir()
+        Image.new("RGB", (128, 128), (number * 100, 70, 120)).save(source / "image.png")
+        (source / "image.txt").write_text("generated storage fixture", encoding="utf-8")
+        config = Config(
+            source=source,
+            runs=workspace / "runs",
+            validation=ValidationConfig(),
+            models=shared / "models",
+            scores=shared / "scores",
+            reviews=shared / "reviews",
+            exports=workspace / "exports",
+            export=ExportConfig(resolution=128),
+        )
+        prepared = prepare_directory(
+            config, workspace, captions="existing", offline=True, progress=lambda _: None
+        )
+        assert prepared["status"] == "completed"
+        registrations.append(registry.register(workspace, f"storage fixture {number}"))
+        workspaces.append(workspace)
+        sources.append(source)
+    scores = shared / "scores"
+    scores.mkdir(parents=True)
+    independent = [scores / "copy-a.bin", scores / "copy-b.bin"]
+    for path in independent:
+        path.write_bytes(b"equal independent storage bytes")
+    link = scores / "hardlink.bin"
+    try:
+        os.link(independent[0], link)
+        hardlink_created = True
+    except OSError:
+        hardlink_created = False
+    backup = owned_home / "recovery/models/retained/model.onnx"
+    backup.parent.mkdir(parents=True)
+    backup.write_bytes(b"retained recovery bytes without a receipt")
+    pending = workspaces[0] / "runs/.pending-storage/payload.bin"
+    pending.parent.mkdir(parents=True)
+    pending.write_bytes(b"unpublished work")
+    unrelated = owned_home / "personal-notes/unrelated.txt"
+    unrelated.parent.mkdir()
+    unrelated.write_text("unrelated content must not be inventoried", encoding="utf-8")
+    checks = []
+
+    def protected():
+        state = {}
+        for target in (fixture, home):
+            state[str(target)] = {
+                "exists": target.exists(),
+                "entries": {
+                    path.relative_to(target).as_posix(): (
+                        {"sha256": digest(path), "mtime_ns": path.stat().st_mtime_ns}
+                        if path.is_file()
+                        else {"directory": True}
+                    )
+                    for path in sorted(target.rglob("*"))
+                },
+            }
+        return state
+
+    def inspect(arguments, *, expect=0, json_output=True):
+        before = protected()
+        completed = commands.run([dataset, "storage", *map(str, arguments)], expect=expect)
+        assert protected() == before, "Storage inventory modified protected fixture roots"
+        if expect or not json_output:
+            return completed
+        value = json.loads(completed.stdout)
+        assert value["schema_version"] == 1 and value["read_only"] is True
+        assert value["source_inspected"] is value["inference_performed"] is False
+        assert value["deletion_supported"] is value["human_accepted"] is False
+        return value
+
+    args = ["--home", owned_home, "--json"]
+    result = inspect(args)
+    entries = {Path(entry["path"]): entry for entry in result["entries"]}
+    assert len(result["reference_scope"]["collections"]) == 2
+    assert not any(path.is_relative_to(source) for path in entries for source in sources)
+    assert unrelated not in entries
+    assert independent[0] in entries and independent[1] in entries
+    for path in independent:
+        assert entries[path]["logical_bytes"] == path.stat().st_size
+        assert set(entries[path]["owners"]) >= {entry["id"] for entry in registrations}
+    assert result["summary"]["logical_bytes"] == sum(
+        entry["logical_bytes"] or 0 for entry in result["entries"] if entry["kind"] == "file"
+    )
+    assert len(entries) == len(result["entries"])
+    checks.append("registered_shared_roots_count_once_sources_and_unrelated_home_children_excluded")
+
+    for path in (backup, pending):
+        assert entries[path]["protected"] and entries[path]["deletion_supported"] is False
+        assert entries[path]["reference_status"] != "orphan_candidate"
+        assert entries[path]["protection_reasons"]
+    assert result["summary"]["by_reference"]["orphan_candidate"] == 0
+    assert result["summary"]["unique_content_bytes"] is None
+    checks.append("pending_backup_and_unverified_metadata_evidence_protected_without_cleanup")
+
+    hashed = inspect([*args, "--content-hashes"])
+    hashed_entries = {Path(entry["path"]): entry for entry in hashed["entries"]}
+    equal = next(
+        group for group in hashed["content_groups"] if str(independent[0]) in group["paths"]
+    )
+    assert str(independent[1]) in equal["paths"]
+    assert equal["bytes"] == independent[0].stat().st_size
+    assert (
+        hashed_entries[independent[0]]["physical_id"]
+        != hashed_entries[independent[1]]["physical_id"]
+    )
+    if hardlink_created:
+        assert hashed_entries[link]["physical_id"] == hashed_entries[independent[0]]["physical_id"]
+        assert str(link) in equal["paths"]
+    assert hashed["summary"]["logical_bytes"] == result["summary"]["logical_bytes"]
+    assert hashed["summary"]["distinct_file_bytes"] == result["summary"]["distinct_file_bytes"]
+    assert hashed["summary"]["allocated_bytes"] == result["summary"]["allocated_bytes"]
+    checks.append("content_equality_separate_from_independent_copy_and_hardlink_storage_accounting")
+
+    filtered = inspect([*args, "--collection", "storage fixture 0"])
+    assert filtered["reference_scope"]["collections"] == result["reference_scope"]["collections"]
+    shared_entry = next(
+        entry for entry in filtered["entries"] if entry["path"] == str(independent[0])
+    )
+    assert set(shared_entry["owners"]) == set(entries[independent[0]]["owners"])
+    assert not any(
+        Path(entry["path"]).is_relative_to(workspaces[1]) for entry in filtered["entries"]
+    )
+    repeat = next(command for command in filtered["commands"] if command["argv"][1] == "storage")
+    assert "--home" in repeat["argv"] and str(owned_home) in repeat["argv"]
+    assert "--collection" in repeat["argv"] and "storage fixture 0" in repeat["argv"]
+    assert "''" in repeat["powershell"] and repeat["posix"]
+    repeat_arguments = repeat["argv"][2:]
+    if "--json" not in repeat_arguments:
+        repeat_arguments = [*repeat_arguments, "--json"]
+    repeated = inspect(repeat_arguments)
+    assert repeated["entries"] == filtered["entries"]
+    text = inspect(["--home", owned_home], json_output=False).stdout
+    assert "Storage" in text and str(owned_home) in text
+    checks.append("collection_filter_preserves_global_shared_references_and_exact_navigation")
+
+    fixture_record = root / "storage-inventory-fixture.json"
+    save(
+        fixture_record,
+        {
+            "registry": registry.read(),
+            "fixture": str(fixture),
+            "sources": list(map(str, sources)),
+            "workspaces": list(map(str, workspaces)),
+            "home": str(owned_home),
+        },
+    )
+    (owned_home / "collections.json").write_bytes(b"invalid generated registry")
+    corrupt = inspect(args)
+    assert corrupt["status"] == "partial" and corrupt["reference_scope"]["complete"] is False
+    assert corrupt["errors"]
+    assert all(entry["reference_status"] != "orphan_candidate" for entry in corrupt["entries"])
+    inspect([*args, "--collection", "missing collection"], expect=2)
+    inspect(["--home", owned_home, "--delete"], expect=2, json_output=False)
+    checks.append("corrupt_registry_and_invalid_arguments_preserve_evidence_without_logging")
+
+    empty_home = fixture / "absent home"
+    empty = inspect(["--home", empty_home, "--json"])
+    assert empty["summary"]["files"] == 0 and not empty_home.exists()
+    checks.append("absent_home_is_inspected_without_creation")
+
+    model_home = fixture / "unreferenced model home"
+    original = bundle_path(root / "cache readiness fixture/models", "swinv2-v3")
+    model = bundle_path(model_home / "models", "swinv2-v3")
+    model.mkdir(parents=True)
+    for name in ("model.onnx", "selected_tags.csv"):
+        shutil.copyfile(original / name, model / name)
+    specification = MODELS["swinv2-v3"]
+    identity = {
+        "repo": specification.repo,
+        "revision": specification.revision,
+        "files": {name: digest(model / name) for name in ("model.onnx", "selected_tags.csv")},
+    }
+    save(
+        model / "model.json",
+        {
+            "schema_version": 1,
+            "family": "wd-v3",
+            "model": "swinv2-v3",
+            **identity,
+            "artifact_id": fingerprint(identity),
+            "label_count": 2,
+        },
+    )
+    default_model = inspect(["--home", model_home, "--json"])
+    assert default_model["summary"]["by_reference"]["orphan_candidate"] == 0
+    verified_model = inspect(["--home", model_home, "--content-hashes", "--json"])
+    assert verified_model["reference_scope"]["complete"]
+    candidates = [
+        entry
+        for entry in verified_model["entries"]
+        if entry["reference_status"] == "orphan_candidate"
+    ]
+    assert candidates and all(entry["integrity"] == "verified" for entry in candidates)
+    assert all(
+        entry["category"] == "model" and entry["deletion_supported"] is False
+        for entry in candidates
+    )
+    checks.append(
+        "only_content_verified_unreferenced_model_can_be_scoped_candidate_never_delete_permission"
+    )
+
+    receipt = {
+        "status": "passed",
+        "checks": checks,
+        "assertions": {"passed": len(checks), "total": len(checks)},
+        "source_application_roots_preserved": True,
+        "no_source_or_inference": True,
+        "exact_commands_checked": True,
+        "hardlink_checked": hardlink_created,
+        "fixture_record": str(fixture_record),
+        "fixture_record_sha256": digest(fixture_record),
+        "human_acceptance": False,
+        "limits": [
+            "Generated fixtures; allocation support is host-specific.",
+            "No cleanup, reclaimed-capacity or human acceptance claim.",
+        ],
+    }
+    save(root / "storage-inventory.json", receipt)
+    return receipt
+
+
+def exercise_preparation_progress(commands, dataset, root, home):
+    """Installed progress is tied to real generated artifacts and saved attempts."""
+    from dataclasses import replace
+    from unittest.mock import patch
+
+    from PIL import Image, ImageDraw
+
+    from image_dataset_train import preparation
+    from image_dataset_train.config import CaptionConfig
+
+    fixture = root / "preparation progress [猫's]"
+    fixture.mkdir()
+    traces, checks, protected_sources = {}, [], {}
+
+    def collection(name, *, captions=True, empty=False):
+        source, workspace = fixture / name / "source", fixture / name / "prepared"
+        source.mkdir(parents=True)
+        if not empty:
+            for number in range(3):
+                picture = Image.new("RGB", (192, 256), (200, 100 + number * 25, 50))
+                ImageDraw.Draw(picture).rectangle(
+                    (number * 35, 10, number * 35 + 40, 90), fill="black"
+                )
+                picture.save(source / f"{number}.png")
+                if captions:
+                    (source / f"{number}.txt").write_text(
+                        f"generated progress caption {number}", encoding="utf-8"
+                    )
+        protected_sources[str(source)] = snapshot(source)
+        return preparation.preparation_config(source, workspace), workspace
+
+    def run(config, workspace, name, **kwargs):
+        trace = traces.setdefault(name, [])
+        return preparation.prepare_directory(
+            config,
+            workspace,
+            progress=lambda _: None,
+            on_progress=trace.append,
+            captions=kwargs.pop("captions", "existing"),
+            **kwargs,
+        )
+
+    def measurements(trace, stage, metric):
+        return [
+            e
+            for e in trace
+            if e["scope"] == "work" and e["stage"] == stage and e["metric"] == metric
+        ]
+
+    def last(trace, stage, metric):
+        return measurements(trace, stage, metric)[-1]
+
+    config, workspace = collection("small")
+    result = run(config, workspace, "small", max_distance=0)
+    trace = traces["small"]
+    assert result["status"] == "completed"
+    assert last(trace, "inventory", "inspected_files")["completed"] == 6
+    assert last(trace, "inventory", "inspected_files")["total"] is None
+    assert last(trace, "similarity", "inspected_images")["completed"] == 3
+    assert last(trace, "similarity", "inspected_images")["total"] == 3
+    assert last(trace, "export", "written_pairs")["completed"] == 3
+    export = Path(result["outputs"]["export"]["path"])
+    rows = [json.loads(line) for line in (export / "manifest.jsonl").read_text().splitlines()]
+    payload_bytes = sum(
+        (export / row[k]).stat().st_size for row in rows for k in ("image_path", "caption_path")
+    )
+    assert last(trace, "export", "written_payload_bytes")["completed"] == payload_bytes
+    assert all(
+        e["completed"] == 1 for e in trace if e["scope"] == "stage" and e["event"] == "completed"
+    )
+    checks.append("small_job_measures_files_images_pairs_written_payload_and_durable_checkpoints")
+
+    retained = snapshot(export)
+    traces["reused"] = []
+    reused = preparation.resume_preparation(
+        workspace,
+        expected_job_id=result["job_id"],
+        progress=lambda _: None,
+        on_progress=traces["reused"].append,
+    )
+    assert reused["outputs"] == result["outputs"] and snapshot(export) == retained
+    assert not any(e["scope"] == "work" for e in traces["reused"])
+    assert all(e["disposition"] == "reused" for e in traces["reused"] if e["scope"] == "stage")
+    checks.append("resume_verifies_saved_receipts_without_replaying_image_or_byte_work")
+
+    interrupted_config, interrupted_workspace = collection("published interruption")
+    checkpoint = preparation._checkpoint
+
+    def fail_after_publication(job, state, stage, path, *, recovered):
+        if stage == "export" and not recovered:
+            raise OSError("generated interruption after export publication")
+        return checkpoint(job, state, stage, path, recovered=recovered)
+
+    with patch.object(preparation, "_checkpoint", fail_after_publication):
+        try:
+            run(interrupted_config, interrupted_workspace, "interrupted", max_distance=0)
+        except OSError as error:
+            assert "generated interruption" in str(error)
+        else:
+            raise AssertionError("Expected generated postpublication interruption")
+    assert not any(
+        e["scope"] == "stage" and e["stage"] == "export" and e["event"] == "completed"
+        for e in traces["interrupted"]
+    )
+    (published,) = interrupted_workspace.glob("jobs/*/attempts/export-*/exports/*/run.json")
+    published_before = snapshot(published.parent)
+    traces["recovered"] = []
+    recovered = preparation.resume_preparation(
+        interrupted_workspace,
+        progress=lambda _: None,
+        on_progress=traces["recovered"].append,
+    )
+    assert Path(recovered["outputs"]["export"]["path"]) == published.parent
+    assert snapshot(published.parent) == published_before
+    assert any(
+        e["stage"] == "export" and e["disposition"] == "recovered" and e["event"] == "completed"
+        for e in traces["recovered"]
+    )
+    assert not any(e["stage"] == "export" and e["scope"] == "work" for e in traces["recovered"])
+    checks.append("published_output_recovery_reports_verified_receipt_without_recopy")
+
+    model_config, model_workspace = collection("model cache", captions=False)
+    model_config = replace(
+        model_config,
+        models=root / "cache readiness fixture/models",
+        captions=CaptionConfig(force_tags=["generated progress fixture"]),
+        tagging=replace(model_config.tagging, device="cpu", batch_size=1),
+    )
+    first = run(
+        model_config, model_workspace, "inferred", captions="model", offline=True, max_distance=0
+    )
+    second = run(
+        model_config,
+        model_workspace,
+        "cached",
+        captions="model",
+        offline=True,
+        max_distance=0,
+        new=True,
+    )
+    assert first["status"] == second["status"] == "completed"
+    assert last(traces["inferred"], "tagging", "inferred_contents")["completed"] == 3
+    assert last(traces["inferred"], "tagging", "cached_contents")["completed"] == 0
+    assert last(traces["cached"], "tagging", "inferred_contents")["completed"] == 0
+    assert last(traces["cached"], "tagging", "cached_contents")["completed"] == 3
+    assert any(e["event"] == "message" and "Providers:" in e["message"] for e in traces["inferred"])
+    checks.append("real_generated_model_inference_and_fully_cached_work_are_distinct")
+
+    empty_config, empty_workspace = collection("empty", empty=True)
+    try:
+        empty_result = run(empty_config, empty_workspace, "empty")
+    except ValueError:
+        empty_result = preparation.job_status(empty_workspace)
+    assert empty_result["status"] in {"failed", "needs_review"}
+    empty_events = measurements(traces["empty"], "inventory", "inspected_files")
+    assert empty_events[0]["event"] == "started" and empty_events[-1]["event"] == "completed"
+    assert all(e["completed"] == 0 and e["total"] is None for e in empty_events)
+    assert not any(
+        e["scope"] == "preparation" and e["event"] == "completed" for e in traces["empty"]
+    )
+    checks.append("empty_intake_reports_zero_work_without_false_prepared_completion")
+
+    observer_config, observer_workspace = collection("observer failure")
+    calls = []
+
+    def broken_observer(event):
+        calls.append(event)
+        raise RuntimeError("generated observer failure")
+
+    observed = preparation.prepare_directory(
+        observer_config,
+        observer_workspace,
+        captions="existing",
+        max_distance=0,
+        progress=lambda _: None,
+        on_progress=broken_observer,
+    )
+    assert observed["status"] == "completed" and len(calls) == 1
+    checks.append("observer_exception_disables_observer_without_changing_preparation")
+
+    cli_config, cli_workspace = collection("CLI")
+    cli = commands.run(
+        [
+            dataset,
+            "prepare",
+            cli_config.source,
+            "--workspace",
+            cli_workspace,
+            "--captions",
+            "existing",
+            "--max-distance",
+            "0",
+            "--json",
+        ]
+    )
+    cli_result = json.loads(cli.stdout)
+    assert cli_result["status"] == "completed" and "Inventory:" in cli.stderr
+    assert "Export:" in cli.stderr and "payload" in cli.stderr
+    resumed_cli = commands.run(
+        [dataset, "resume", cli_workspace, "--job", cli_result["job_id"], "--json"]
+    )
+    assert json.loads(resumed_cli.stdout)["status"] == "completed"
+    assert "reused verified output" in resumed_cli.stderr
+    assert "written image/caption payload" not in resumed_cli.stderr
+    checks.append("installed_prepare_and_exact_resume_keep_progress_on_stderr_and_stdout_json_pure")
+    for name, events in traces.items():
+        assert events and len({e["invocation_id"] for e in events}) == 1, name
+        assert [e["sequence"] for e in events] == list(range(1, len(events) + 1)), name
+        counters = {}
+        for event in events:
+            assert event["schema_version"] == 1 and event["job_id"]
+            if event["scope"] == "work" and event["event"] != "message":
+                key = event["attempt"], event["stage"], event["metric"]
+                assert event["completed"] >= counters.get(key, 0)
+                counters[key] = event["completed"]
+                assert event["total"] is None or event["completed"] <= event["total"]
+            if event["scope"] in {"stage", "work"}:
+                assert event["attempt"]
+    assert len({events[0]["invocation_id"] for events in traces.values()}) == len(traces)
+    assert all(snapshot(Path(path)) == before for path, before in protected_sources.items())
+    checks.append("ordered_invocations_attempt_scoping_monotonic_units_and_source_preservation")
+    trace_path = fixture / "events.json"
+    save(trace_path, traces)
+    receipt = {
+        "status": "passed",
+        "checks": checks,
+        "assertions": {"passed": len(checks), "total": len(checks)},
+        "trace": str(trace_path),
+        "trace_sha256": digest(trace_path),
+        "stdout_json_pure": True,
+        "source_preserved": True,
+        "published_output_preserved_on_resume": True,
+        "real_model_inference": False,
+        "generated_model_inference": True,
+        "human_acceptance": False,
+        "limits": ["Generated local model and images; no model-quality or human-acceptance claim."],
+    }
+    save(root / "preparation-progress.json", receipt)
+    return receipt
+
+
+def exercise_copy_actions(commands, dataset, root, home, source, workspace, prepared):
+    """Verify copyable values against selected installed actions without applying them."""
+    from image_dataset_train.commands import command_value, native_command
+    from image_dataset_train.config import load_config
+    from image_dataset_train.implementation import implementation_identity
+    from image_dataset_train.review_ui import ReviewSession
+
+    checks = []
+    protected = {str(path): snapshot(path) for path in (source, workspace, home)}
+
+    def value(item):
+        assert isinstance(item["argv"], list) and item["argv"]
+        expected = command_value(item["argv"], environment=item["environment"])
+        assert all(item[key] == expected[key] for key in expected)
+        assert native_command(item) == item["powershell" if os.name == "nt" else "posix"]
+        if "command" in item:
+            assert item["command"] == item["powershell"]
+        return item["argv"]
+
+    selected = json.loads(
+        commands.run([dataset, "status", workspace, "--job", prepared["job_id"], "--json"]).stdout
+    )
+    assert selected["job_id"] == prepared["job_id"]
+    terminal = commands.run([dataset, "status", workspace, "--job", prepared["job_id"]]).stdout
+    assert selected["next_commands"]
+    for item in selected["next_commands"]:
+        argv = value(item)
+        # The saved action intentionally inherits the requested output format.
+        terminal_argv = argv[:-1] if argv[-1] == "--json" else argv
+        assert (
+            native_command(command_value(terminal_argv, environment=item["environment"]))
+            in terminal
+        )
+    checks.append("exact_saved_job_commands_keep_legacy_fields_and_native_terminal_text")
+
+    preview = json.loads(
+        commands.run(
+            [
+                dataset,
+                "prepare",
+                source,
+                "--workspace",
+                workspace,
+                "--captions",
+                "existing",
+                "--offline",
+                "--dryrun",
+                "--json",
+            ]
+        ).stdout
+    )
+    for item in preview["readiness"]["commands"]["items"]:
+        argv = value(item)
+        assert argv[argv.index("--workspace") + 1] == str(workspace)
+        assert str(source) in argv
+    checks.append("read_only_preview_preserves_source_workspace_and_explicit_options")
+
+    catalog = json.loads(commands.run([dataset, "collections", "--json"]).stdout)
+    entries = catalog["collections"]
+    collection = next(item for item in entries if item["workspace"] == str(workspace))
+    listing = json.loads(
+        commands.run(
+            [dataset, "runs", "--collection", collection["id"], "--stage", "qa", "--json"]
+        ).stdout
+    )
+    reports = listing["runs"]
+    assert reports
+    for report in reports:
+        argv = value(report["commands"])
+        assert report["commands"]["args"] == argv
+        assert argv[argv.index("--run") + 1] == report["id"]
+        assert argv[argv.index("--expected-sha256") + 1] == report["run_sha256"]
+    checks.append("catalog_report_commands_keep_exact_record_and_snapshot_hash")
+
+    recovery = json.loads(commands.run([dataset, "recovery", "--source", source, "--json"]).stdout)
+    record = next(item for item in recovery["records"] if item["kind"] == "removal")
+    show = value(record["show_command"])
+    inspected = json.loads(commands.run([dataset, *show[1:], "--json"]).stdout)
+    for item in inspected["commands"]:
+        argv = value(item)
+        assert item["environment"] == {"TRAINIME_HOME": str(home)}
+        assert argv[argv.index("--receipt") + 1] == record["receipt"]
+        assert argv[argv.index("--expected-sha256") + 1] == record["receipt_sha256"]
+    checks.append("recovery_values_keep_receipt_hash_and_command_scoped_home")
+
+    qa = Path(prepared["outputs"]["qa"]["path"])
+    metadata = json.loads((qa / "run.json").read_text(encoding="utf-8"))
+    session = ReviewSession(load_config(Path(metadata["config_path"])), qa)
+    page = session.page()
+    assert page["qualification_report"]["path"] == str(qa)
+    assert page["qualification_report"]["sha256"] == digest(qa / "run.json")
+    for entry in page["entries"]:
+        assert value(entry["review_commands"]) == entry["review_args"]
+    training = session.training()
+    argv = value(training["commands"])
+    assert argv[argv.index("--run") + 1] == prepared["outputs"]["export"]["path"]
+    checks.append("report_review_and_trainer_controls_share_checked_path_and_command_values")
+
+    special = ["dataset", "review", "", "two words", "cat's", "猫", "$() ; & | %", 'a"b', "tail\\"]
+    overrides = {"TRAINIME_HOME": "space 猫's & $value;"}
+    rendered = command_value(special, environment=overrides)
+    special[1] = "changed"
+    overrides["TRAINIME_HOME"] = "changed"
+    assert rendered["argv"][1] == "review" and rendered["environment"]["TRAINIME_HOME"] != "changed"
+    assert native_command(rendered, platform="nt") == rendered["powershell"]
+    assert native_command(rendered, platform="posix") == rendered["posix"]
+    checks.append("installed_shared_values_are_owned_and_keep_special_tokens_and_both_shells")
+    assert {str(path): snapshot(path) for path in (source, workspace, home)} == protected
+    checks.append("copy_value_discovery_preserves_source_workspace_review_and_recovery_bytes")
+    receipt = {
+        "status": "passed",
+        "implementation": implementation_identity(),
+        "checks": checks,
+        "assertions": {"passed": len(checks), "total": len(checks)},
+        "source_application_roots_preserved": True,
+        "exact_commands_checked": True,
+        "human_acceptance": False,
+        "limits": ["Generated fixture; rendering and clipboard behavior qualified separately."],
+    }
+    save(root / "copy-actions.json", receipt)
+    return receipt
+
+
+def exercise_split_diagnostics(commands, dataset, root, home, source, workspace, prepared):
+    """Inspect frozen split evidence through installed CLI and portable snapshots."""
+    import math
+    from dataclasses import replace
+    from fractions import Fraction
+
+    from image_dataset_train.config import ExportConfig, load_config
+    from image_dataset_train.implementation import implementation_identity
+    from image_dataset_train.preparation import _write_config
+    from image_dataset_train.qa import read_qa
+    from image_dataset_train.splitting import assign_splits, plan_splits
+
+    fixture = root / "split diagnostics [猫's]"
+    fixture.mkdir()
+    protected = {str(path): snapshot(path) for path in (source, workspace, home)}
+    checks = []
+
+    def run_cli(arguments, **options):
+        # Creating QA intentionally registers a new report. Keep its catalog in
+        # this diagnostic fixture so prior application state stays byte-exact.
+        previous_home = os.environ.get("TRAINIME_HOME")
+        os.environ["TRAINIME_HOME"] = str(fixture / "home")
+        try:
+            return commands.run(arguments, **options)
+        finally:
+            if previous_home is None:
+                os.environ.pop("TRAINIME_HOME", None)
+            else:
+                os.environ["TRAINIME_HOME"] = previous_home
+
+    included = [
+        ("a", {"labels": ["portrait", "rare"], "subset": "solo"}),
+        ("a", {"labels": ["portrait"], "subset": "solo"}),
+        ("b", {"labels": ["landscape"], "subset": "scenery"}),
+        ("c", {"labels": ["portrait"], "subset": "solo"}),
+        ("d", {}),
+    ]
+    settings = ExportConfig(validation_ratio=0.25, seed=17)
+    plan = plan_splits(included, settings)
+    assert plan == plan_splits(list(reversed(included)), settings)
+    diagnostics = plan["diagnostics"]
+    assert diagnostics["schema_version"] == 1
+    sizes = {key: sum(group == key for group, _ in included) for key, _ in included}
+    initial = assign_splits(sizes, settings)
+
+    def objective(assignments):
+        ratio = Fraction(1, 4)
+        validation = sum(assignments[group] == "validation" for group, _ in included)
+        families = {}
+        for family, field in (("label", "labels"), ("subset", "subset")):
+            names = sorted(
+                {
+                    name
+                    for _, row in included
+                    for name in (
+                        row.get(field, [])
+                        if family == "label"
+                        else [row[field]]
+                        if row.get(field)
+                        else []
+                    )
+                }
+            )
+            errors = []
+            for name in names:
+                membership = [
+                    (group, row)
+                    for group, row in included
+                    if (
+                        name in row.get("labels", [])
+                        if family == "label"
+                        else row.get("subset") == name
+                    )
+                ]
+                chosen = sum(assignments[group] == "validation" for group, _ in membership)
+                errors.append((Fraction(chosen, len(membership)) - ratio) ** 2)
+            if errors:
+                families[family] = float(sum(errors) / len(errors))
+        return float(abs(validation - len(included) * ratio)), families
+
+    for name, assignments in (("start", initial), ("end", plan["assignments"])):
+        image_error, families = objective(assignments)
+        observed = diagnostics[name]
+        assert observed["image_count_error"] == image_error
+        assert math.isclose(observed["category_error"], sum(families.values()), abs_tol=1e-12)
+        assert set(observed["family_category_errors"]) == set(families)
+        for family, expected in families.items():
+            assert math.isclose(observed["family_category_errors"][family], expected, abs_tol=1e-12)
+    search = diagnostics["search"]
+    assert search["accepted_moves"] + search["accepted_swaps"] == plan["optimization_passes"]
+    assert search["budgets"] == {
+        "passes": 32,
+        "swap_representatives_per_side": 64,
+        "swap_pairs_per_pass": 4096,
+    }
+    checks.append("independent_fraction_objectives_and_search_accounting_match_installed_plan")
+    zero = plan_splits(included, replace(settings, validation_ratio=0))
+    size = plan_splits(included, replace(settings, split_strategy="size"))
+    assert zero["diagnostics"]["search"]["termination"] == "not_attempted"
+    assert "zero_validation_ratio" in zero["diagnostics"]["search"]["not_attempted_reasons"]
+    assert all(
+        row["limit"] == "zero_validation_target"
+        for row in zero["diagnostics"]["structure"]["single_group_strata"]
+    )
+    assert size["assignments"] == initial
+    assert "size_strategy" in size["diagnostics"]["search"]["not_attempted_reasons"]
+    checks.append("zero_target_and_size_strategy_keep_existing_assignments_and_truthful_no_search")
+
+    exported = Path(prepared["outputs"]["export"]["path"])
+    saved = json.loads((exported / "splits.json").read_text(encoding="utf-8"))
+    assert "diagnostics" in saved
+    run_cli([dataset, "verify-export", "--run", exported])
+    config_path = Path(prepared["job"]) / "config.toml"
+    config = load_config(config_path)
+    alternate = replace(
+        config, runs=fixture / "runs", export=replace(config.export, seed=99, validation_ratio=0.49)
+    )
+    alternate_path = fixture / "different-settings.toml"
+    _write_config(alternate_path, alternate)
+    qa_result = json.loads(
+        run_cli([dataset, "qa", "--run", exported, "--config", alternate_path, "--json"]).stdout
+    )
+    _, qa = read_qa(Path(qa_result["run"]))
+    report = qa["coverage"]["split_diagnostics"]
+    assert report["diagnostics"] == saved["diagnostics"]
+    assert (
+        report["seed"] == saved["seed"] and report["validation_ratio"] == saved["validation_ratio"]
+    )
+    assert qa["summary"]["validation_ratio"] == saved["validation_ratio"]
+    checks.append(
+        "installed_cli_report_uses_selected_export_diagnostics_not_changed_current_settings"
+    )
+
+    # Explicit legacy-shaped fixture; actual older collection exports are also
+    # verified read-only by the separate source/installed preservation checks.
+    legacy = fixture / "legacy export without diagnostics"
+    shutil.copytree(exported, legacy)
+    older_plan = json.loads((legacy / "splits.json").read_text(encoding="utf-8"))
+    older_plan.pop("diagnostics")
+    save(legacy / "splits.json", older_plan)
+    metadata = json.loads((legacy / "run.json").read_text(encoding="utf-8"))
+    metadata["files"]["splits.json"] = digest(legacy / "splits.json")
+    save(legacy / "run.json", metadata)
+    legacy_before = snapshot(legacy)
+    run_cli([dataset, "verify-export", "--run", legacy])
+    legacy_result = json.loads(
+        run_cli([dataset, "qa", "--run", legacy, "--config", alternate_path, "--json"]).stdout
+    )
+    _, old_qa = read_qa(Path(legacy_result["run"]))
+    old_report = old_qa["coverage"]["split_diagnostics"]
+    assert old_report["state"] == "not_recorded" and old_report["diagnostics"] is None
+    assert snapshot(legacy) == legacy_before
+    assert {entry["source_path"]: entry["split"] for entry in old_qa["entries"]} == {
+        entry["source_path"]: entry["split"] for entry in qa["entries"]
+    }
+    checks.append(
+        "legacy_shaped_export_verifies_and_reports_unrecorded_search_without_reassignment"
+    )
+    damaged = fixture / "invalid diagnostic export"
+    shutil.copytree(exported, damaged)
+    bad_plan = json.loads((damaged / "splits.json").read_text(encoding="utf-8"))
+    bad_plan["diagnostics"]["end"]["image_count_error"] += 1
+    save(damaged / "splits.json", bad_plan)
+    bad_meta = json.loads((damaged / "run.json").read_text(encoding="utf-8"))
+    bad_meta["files"]["splits.json"] = digest(damaged / "splits.json")
+    save(damaged / "run.json", bad_meta)
+    bad_before = snapshot(damaged)
+    run_cli([dataset, "verify-export", "--run", damaged], expect=2)
+    assert snapshot(damaged) == bad_before
+    checks.append("rehashing_diagnostic_tamper_does_not_bypass_objective_consistency_check")
+    assert {str(path): snapshot(path) for path in (source, workspace, home)} == protected
+    checks.append("source_workspace_review_recovery_and_existing_exports_preserved")
+    receipt = {
+        "status": "passed",
+        "implementation": implementation_identity(),
+        "checks": checks,
+        "assertions": {"passed": len(checks), "total": len(checks)},
+        "source_application_roots_preserved": True,
+        "assignments_preserved": True,
+        "legacy_exports_verified": True,
+        "human_acceptance": False,
+        "fixture": str(fixture),
+        "legacy_fixture_kind": "explicitly removed additive diagnostic field from generated copy",
+        "limits": [
+            "Generated fixture diagnostics do not establish global optimality "
+            "or human dataset acceptance."
+        ],
+    }
+    save(root / "split-diagnostics.json", receipt)
+    return receipt
+
+
+def exercise_qa_distributions(commands, dataset, root, home, source, workspace):
+    """Check recorded geometry/captions through installed QA and offline replay."""
+    from unittest.mock import patch
+
+    from PIL import Image, ImageDraw
+
+    from image_dataset_train.config import Config, ExportConfig, ValidationConfig
+    from image_dataset_train.exporting import export_dataset
+    from image_dataset_train.implementation import implementation_identity
+    from image_dataset_train.preparation import _write_config
+    from image_dataset_train.qa import read_qa
+    from image_dataset_train.reviews import publish_groups, review_image, review_pair, review_status
+    from image_dataset_train.runs import run_scan
+    from image_dataset_train.similarity import propose_similar
+
+    fixture = root / "QA distributions [猫's]"
+    fixture.mkdir()
+    images = fixture / "images"
+    images.mkdir()
+    protected = {str(path): snapshot(path) for path in (source, workspace, home)}
+    specifications = {
+        "unicode.png": ((128, 256), "青い 猫 😀"),
+        "wide.png": ((1024, 64), "x" * 1001),
+        "square.png": ((512, 512), "two\twords"),
+        "empty.png": ((64, 64), " \n\t"),
+        "missing.png": ((64, 128), None),
+        "invalid.png": ((128, 64), b"\xff"),
+    }
+    for index, (name, (size, caption)) in enumerate(specifications.items()):
+        image = Image.new("RGB", size, "white")
+        ImageDraw.Draw(image).rectangle((index + 1, 2, index + 8, 14), fill="black")
+        image.save(images / name)
+        if caption is not None:
+            (images / name).with_suffix(".txt").write_bytes(
+                caption if isinstance(caption, bytes) else caption.encode("utf-8")
+            )
+    (images / "alias.png").write_bytes((images / "unicode.png").read_bytes())
+    (images / "alias.txt").write_text("alias caption", encoding="utf-8")
+    original_source = snapshot(images)
+    config = Config(
+        images,
+        fixture / "runs",
+        ValidationConfig(),
+        reviews=fixture / "reviews",
+        exports=fixture / "exports",
+        export=ExportConfig(validation_ratio=0.25),
+    )
+    config_path = fixture / "settings.toml"
+    _write_config(config_path, config)
+    previous_home = os.environ.get("TRAINIME_HOME")
+    os.environ["TRAINIME_HOME"] = str(fixture / "home")
+    checks = []
+    try:
+        inventory, _ = run_scan(config)
+        similarity, _ = propose_similar(config, inventory, max_distance=64)
+        for pair in review_status(config, similarity, limit=100)["pairs"]:
+            review_pair(config, similarity, pair["pair_id"], "distinct", "Generated fixture")
+        excluded = {"empty.png", "missing.png", "invalid.png"}
+        for path in images.glob("*.png"):
+            review_image(
+                config,
+                similarity,
+                path.name,
+                decision="exclude" if path.name in excluded else "include",
+                reason="Generated distribution fixture",
+            )
+        groups, _ = publish_groups(config, similarity)
+        exported, _ = export_dataset(config, groups)
+        reports = []
+        for input_run in (groups, exported):
+            result = json.loads(
+                commands.run(
+                    [
+                        dataset,
+                        "qa",
+                        "--run",
+                        input_run,
+                        "--config",
+                        config_path,
+                        "--sample-size",
+                        "3",
+                        "--json",
+                    ]
+                ).stdout
+            )
+            report = Path(result["run"])
+            metadata, data = read_qa(report)
+            recorded = data["summary"]["distributions"]
+            assert result["distributions"] == recorded
+            assert recorded["input"]["run_sha256"] == digest(input_run / "run.json")
+            assert metadata["input_run_sha256"] == recorded["input"]["run_sha256"]
+            assert data["summary"]["human_accepted"] is False
+            reports.append((report, data))
+        group_report, group_data = reports[0]
+        export_report, export_data = reports[1]
+        population = group_data["summary"]["distributions"]["populations"]
+        assert population["snapshot"]["images"] == 7
+        assert population["snapshot"]["unique_images"] == 6
+        assert population["included"]["images"] == 4
+        assert population["included"]["unique_images"] == 3
+        assert population["pilot"]["images"] == 3
+        assert population["train"]["images"] + population["validation"]["images"] == 4
+        metrics = population["snapshot"]["metrics"]
+        expected = {
+            "short_side": {"min": 64, "median": 64, "p95": 512, "max": 512},
+            "long_side": {"min": 64, "median": 256, "p95": 1024, "max": 1024},
+            "pixel_area": {"min": 4096, "median": 32768, "p95": 262144, "max": 262144},
+            "aspect_ratio": {"min": 0.5, "median": 1, "p95": 16, "max": 16},
+            "caption_characters": {"min": 0, "median": 9, "p95": 1001, "max": 1001},
+            "caption_words": {"min": 0, "median": 2, "p95": 3, "max": 3},
+        }
+        for name, statistics in expected.items():
+            metric = metrics[name]
+            assert metric["statistics"] == statistics, (name, metric)
+            assert (
+                metric["total"] == metric["available"] + metric["unavailable"] + metric["invalid"]
+            )
+            assert sum(row["count"] for row in metric["bins"]) == metric["available"]
+        for name in ("caption_characters", "caption_words"):
+            metric = metrics[name]
+            assert (
+                metric["available"],
+                metric["unavailable"],
+                metric["invalid"],
+                metric["known_empty"],
+            ) == (5, 1, 1, 1)
+        by_path = {entry["source_path"]: entry for entry in group_data["entries"]}
+        assert by_path["unicode.png"]["caption_observation"]["characters"] == 6
+        assert by_path["empty.png"]["caption_observation"]["state"] == "known_empty"
+        assert by_path["missing.png"]["caption_observation"]["characters"] is None
+        assert by_path["invalid.png"]["caption_observation"]["characters"] is None
+        checks.append(
+            "installed_cli_records_exact_populations_unicode_empty_missing_invalid_and_geometry"
+        )
+        by_id = {entry["id"]: entry for entry in group_data["entries"]}
+        for scope in population.values():
+            for metric in scope["metrics"].values():
+                for end in ("smallest", "largest"):
+                    examples = metric["examples"][end]
+                    assert len(examples) == min(5, metric["available"])
+                    for example in examples:
+                        entry = by_id[example["image_id"]]
+                        assert (example["source_path"], example["sha256"]) == (
+                            entry["source_path"],
+                            entry["sha256"],
+                        )
+        assert export_data["summary"]["distributions"]["input"]["kind"] == "export"
+        exported_population = export_data["summary"]["distributions"]["populations"]
+        assert (
+            exported_population["snapshot"]["images"]
+            == exported_population["included"]["images"]
+            == 4
+        )
+        assert (
+            exported_population["snapshot"]["metrics"]["caption_characters"]["statistics"]["median"]
+            == 11
+        )
+        checks.append("exact_bounded_example_identities_and_separate_export_population")
+
+        def altered_report(name, transform):
+            destination = fixture / name
+            shutil.copytree(group_report, destination)
+            summary = json.loads((destination / "summary.json").read_text(encoding="utf-8"))
+            transform(summary)
+            save(destination / "summary.json", summary)
+            metadata = json.loads((destination / "run.json").read_text(encoding="utf-8"))
+            metadata["files"]["summary.json"] = digest(destination / "summary.json")
+            save(destination / "run.json", metadata)
+            return destination
+
+        legacy = altered_report(
+            "legacy shaped report", lambda summary: summary.pop("distributions")
+        )
+        assert "distributions" not in read_qa(legacy)[1]["summary"]
+        commands.run([dataset, "qa-list", "--run", legacy, "--limit", "2"])
+        checks.append("legacy_missing_summary_stays_unavailable_without_reconstruction")
+
+        def corrupt(summary):
+            summary["distributions"]["populations"]["snapshot"]["metrics"]["short_side"]["bins"][0][
+                "count"
+            ] += 1
+
+        tampered = altered_report("tampered recorded report", corrupt)
+        try:
+            read_qa(tampered)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Rehashed inconsistent distribution was accepted")
+        checks.append("coherently_rehashed_inconsistent_summary_rejected")
+
+        report_hashes = {str(report): snapshot(report) for report, _ in reports}
+        offline = fixture / "offline images"
+        assert images.resolve().is_relative_to(fixture.resolve())
+        assert offline.resolve().is_relative_to(fixture.resolve()) and not offline.exists()
+        images.rename(offline)
+        with (
+            patch(
+                "image_dataset_train.qa._preview", side_effect=AssertionError("Unexpected decode")
+            ),
+            patch(
+                "image_dataset_train.qa._source_bytes",
+                side_effect=AssertionError("Unexpected source read"),
+            ),
+        ):
+            for report, data in reports:
+                assert read_qa(report)[1] == data
+        commands.run([dataset, "qa-list", "--run", group_report, "--limit", "2"])
+        assert snapshot(offline) == original_source
+        assert all(snapshot(Path(path)) == hashes for path, hashes in report_hashes.items())
+        checks.append("saved_reports_replay_offline_without_source_reads_or_decodes")
+    finally:
+        if previous_home is None:
+            os.environ.pop("TRAINIME_HOME", None)
+        else:
+            os.environ["TRAINIME_HOME"] = previous_home
+    assert all(snapshot(Path(path)) == hashes for path, hashes in protected.items())
+    receipt = {
+        "status": "passed",
+        "implementation": implementation_identity(),
+        "checks": checks,
+        "assertions": {"passed": len(checks), "total": len(checks)},
+        "source_application_roots_preserved": True,
+        "saved_measurements_verified": True,
+        "historical_unavailable_verified": True,
+        "source_offline_verified": True,
+        "human_acceptance": False,
+        "reports": {
+            "groups": str(group_report),
+            "export": str(export_report),
+            "legacy": str(legacy),
+        },
+        "scope": (
+            "Generated saved observations; rendered navigation and human acceptance are separate."
+        ),
+    }
+    save(root / "qa-distributions.json", receipt)
+    return receipt
+
+
+def exercise_snapshot_comparability(
+    commands, dataset, root, home, source, workspace, groups, exported
+):
+    """Exercise frozen context differences without changing occurrence records."""
+    from unittest.mock import patch
+
+    from image_dataset_train.implementation import implementation_identity
+    from image_dataset_train.snapshot_comparison import read_comparison
+
+    fixture = root / "rerun comparisons [猫's]"
+    fixture.mkdir()
+    protected = {str(path): snapshot(path) for path in (source, workspace, home, groups, exported)}
+    checks = []
+
+    def arguments(before, after):
+        return [dataset, "snapshot-compare", "--before", before, "--after", after]
+
+    def compare(before, after):
+        result = json.loads(commands.run([*arguments(before, after), "--json"]).stdout)
+        assert result["schema_version"] == 2
+        assert result["provenance"]["source_revalidated"] is False
+        assert result["inputs"]["before"]["run_sha256"] == digest(before / "run.json")
+        assert result["inputs"]["after"]["run_sha256"] == digest(after / "run.json")
+        return result
+
+    same = compare(groups, groups)
+    assert not same["changed"] and not any(same["changes"].values())
+    contexts = same["provenance"]["contexts"]
+    for name in ("source_occurrences", "source_contents", "review_revision", "review_records"):
+        assert contexts[name]["status"] == "equal", name
+    for name in ("model", "inference_runtime", "caption_rules"):
+        assert contexts[name]["status"] == "inapplicable", name
+    checks.append("group_context_keeps_selected_membership_reviews_and_dependency_scope_explicit")
+
+    export_same = compare(exported, exported)
+    assert not export_same["changed"] and not any(export_same["changes"].values())
+    assert export_same["provenance"]["contexts"]["publisher_implementation"]["status"] == "equal"
+    checks.append("published_export_context_is_independent_of_current_configuration")
+
+    before, after = fixture / "before export", fixture / "after export"
+    shutil.copytree(exported, before)
+    shutil.copytree(exported, after)
+    metadata = json.loads((after / "run.json").read_text(encoding="utf-8"))
+    metadata["run_id"] += "-generated-context-change"
+    recorded = metadata["metrics"]["implementation"]
+    recorded["version"] += "+generated-comparison-fixture"
+    recorded["files"]["cf15_fixture.py"] = "a" * 64
+    recorded["payload_sha256"] = hashlib.sha256(
+        json.dumps(
+            recorded["files"], sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        ).encode("utf-8")
+    ).hexdigest()
+    save(after / "run.json", metadata)
+    changed = compare(before, after)
+    assert not changed["changed"] and not any(changed["changes"].values())
+    assert changed["summary"] == export_same["summary"]
+    contexts = changed["provenance"]["contexts"]
+    assert contexts["publisher_implementation"]["status"] == "changed"
+    assert contexts["source_occurrences"]["status"] == "equal"
+    assert contexts["review_records"]["status"] == "equal"
+    checks.append("equal_counts_and_occurrences_do_not_hide_changed_recorded_publisher")
+
+    historical = fixture / "missing historical context"
+    shutil.copytree(before, historical)
+    metadata = json.loads((historical / "run.json").read_text(encoding="utf-8"))
+    metadata.pop("metrics", None)
+    save(historical / "run.json", metadata)
+    unavailable = compare(before, historical)["provenance"]["contexts"]
+    assert unavailable["publisher_implementation"]["status"] == "unavailable"
+    assert unavailable["publisher_implementation"]["after"]["value"] is None
+    checks.append("missing_historical_context_is_not_filled_from_current_runtime")
+
+    text_result = commands.run(arguments(before, after)).stdout
+    assert "occurrence" in text_result.lower() and "changed" in text_result
+    assert digest(before / "run.json") in text_result
+    assert digest(after / "run.json") in text_result
+    assert "publisher" in text_result.lower()
+    checks.append("human_output_separates_occurrence_changes_and_exact_context_identity")
+
+    published = json.loads(
+        commands.run([*arguments(before, after), "--output", fixture / "receipts", "--json"]).stdout
+    )
+    report = Path(published.pop("report"))
+    assert published == changed and read_comparison(report) == changed
+    for original in (before, after):
+        target = original.with_name("offline " + original.name)
+        assert original.resolve().is_relative_to(fixture.resolve())
+        assert target.resolve().is_relative_to(fixture.resolve()) and not target.exists()
+        original.rename(target)
+    with patch(
+        "image_dataset_train.snapshot_comparison._snapshot",
+        side_effect=AssertionError("Portable comparison reopened an input"),
+    ):
+        assert read_comparison(report) == changed
+    checks.append("new_receipt_replays_with_original_selected_inputs_offline")
+
+    tampered = fixture / "rehashed inconsistent receipt"
+    shutil.copytree(report, tampered)
+    value = json.loads((tampered / "comparison.json").read_text(encoding="utf-8"))
+    value["provenance"]["contexts"]["source_contents"]["status"] = "changed"
+    save(tampered / "comparison.json", value)
+    metadata = json.loads((tampered / "run.json").read_text(encoding="utf-8"))
+    metadata["files"]["comparison.json"] = digest(tampered / "comparison.json")
+    save(tampered / "run.json", metadata)
+    try:
+        read_comparison(tampered)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Rehashed contradictory comparison was accepted")
+    rejected_root = fixture / "rejected mixed kinds"
+    rejected = json.loads(
+        commands.run(
+            [*arguments(groups, exported), "--output", rejected_root, "--json"], expect=2
+        ).stdout
+    )
+    assert rejected["status"] == "failed" and not rejected_root.exists()
+    checks.append("rehashed_context_tampering_and_mixed_kind_publication_are_rejected")
+    assert {path: snapshot(Path(path)) for path in protected} == protected
+    checks.append("source_application_roots_and_original_selected_artifacts_preserved")
+    receipt = {
+        "status": "passed",
+        "implementation": implementation_identity(),
+        "checks": checks,
+        "assertions": {"passed": len(checks), "total": len(checks)},
+        "source_application_roots_preserved": True,
+        "occurrence_counters_preserved": True,
+        "context_changes_separate": True,
+        "historical_unavailable_verified": True,
+        "input_offline_verified": True,
+        "report": str(report),
+        "human_output": text_result,
+        "human_acceptance": False,
+        "scope": "Generated declared provenance and portable comparison; no model inference.",
+    }
+    save(root / "snapshot-comparability.json", receipt)
+    return receipt
+
+
+def exercise_split_candidates(
+    commands, dataset, root, home, source, workspace, prepared, config_path, groups, exported
+):
+    """Exercise explicit candidate selection through installed CLI and saved-job APIs."""
+    from dataclasses import replace
+    from unittest.mock import patch
+
+    from image_dataset_train.config import load_config
+    from image_dataset_train.exporting import export_dataset
+    from image_dataset_train.implementation import implementation_identity
+    from image_dataset_train.preparation import _write_config
+    from image_dataset_train.split_candidates import SplitSelection, selected_export_config
+
+    fixture = root / "split candidates [猫's]"
+    fixture.mkdir()
+    protected_roots = (source, workspace, home, groups, exported)
+    protected = {str(path): snapshot(path) for path in protected_roots}
+    checks = []
+    manual_preview = fixture / "reviewed choices.json"
+    preview_args = [
+        dataset,
+        "split-preview",
+        "--groups",
+        groups,
+        "--config",
+        config_path,
+        "--candidate",
+        "42",
+        "8",
+        "32",
+        "--output",
+        manual_preview,
+        "--json",
+    ]
+    assert isinstance(json.loads(commands.run(preview_args).stdout), dict)
+    document = json.loads(manual_preview.read_text(encoding="utf-8"))
+    assert document["source_revalidated"] is document["human_accepted"] is False
+    assert document["selection_eligibility"] == "reviewed_export"
+    assert len(document["candidates"]) == 2 and document["candidates"][0]["is_default"]
+    chosen = document["candidates"][1]
+    assert chosen["export_settings"]["seed"] == 42
+    assert chosen["search_budget"] == {"passes": 8, "swap_representatives_per_side": 32}
+    assert chosen["split_plan"]["diagnostics"]["schema_version"] == 2
+    assert (
+        document["bounds"]["observed"]["candidate_delta_evaluations"]
+        <= (document["bounds"]["upper_bound"]["candidate_delta_evaluations"])
+    )
+    checks.append("installed_preview_has_default_and_bounded_explicit_candidate_without_acceptance")
+
+    saved_hash = digest(manual_preview)
+    commands.run(preview_args, expect=2)
+    assert digest(manual_preview) == saved_hash
+    selection_args = [
+        "--split-preview",
+        manual_preview,
+        "--candidate",
+        chosen["candidate_id"],
+        "--expected-preview-sha256",
+        saved_hash,
+    ]
+
+    def export_cli(arguments, output):
+        commands.run([dataset, "export", *arguments, "--output", output])
+        found = [p for p in output.iterdir() if p.is_dir() and not p.name.startswith(".pending-")]
+        assert len(found) == 1
+        return found[0]
+
+    selected = export_cli(
+        ["--groups", groups, "--config", config_path, *selection_args],
+        fixture / "reviewed exports",
+    )
+    assert (
+        json.loads((selected / "splits.json").read_text(encoding="utf-8")) == chosen["split_plan"]
+    )
+    checks.append("explicit_selected_cli_export_retains_exact_saved_plan_and_no_clobber_preview")
+
+    base = load_config(config_path)
+    request = SplitSelection(manual_preview, chosen["candidate_id"], saved_hash)
+    selected_config = replace(
+        selected_export_config(base, request), exports=fixture / "direct API exports"
+    )
+    with (
+        patch(
+            "image_dataset_train.splitting.plan_splits", side_effect=AssertionError("search rerun")
+        ),
+        patch(
+            "image_dataset_train.exporting.plan_splits", side_effect=AssertionError("search rerun")
+        ),
+        patch(
+            "image_dataset_train.split_candidates.plan_splits",
+            side_effect=AssertionError("search rerun"),
+        ),
+    ):
+        direct, _ = export_dataset(selected_config, groups, split_selection=request)
+    assert json.loads((direct / "splits.json").read_text(encoding="utf-8")) == chosen["split_plan"]
+    checks.append("installed_selected_export_consumes_saved_assignments_with_all_planners_disabled")
+
+    drift_path = fixture / "changed settings.toml"
+    _write_config(
+        drift_path, replace(base, export=replace(base.export, repeats=base.export.repeats + 1))
+    )
+    rejected = fixture / "rejected settings output"
+    commands.run(
+        [
+            dataset,
+            "export",
+            "--groups",
+            groups,
+            "--config",
+            drift_path,
+            *selection_args,
+            "--output",
+            rejected,
+        ],
+        expect=2,
+    )
+    assert not rejected.exists()
+    modified = fixture / "edited preview.json"
+    modified.write_bytes(manual_preview.read_bytes() + b" ")
+    rejected = fixture / "rejected preview output"
+    commands.run(
+        [
+            dataset,
+            "export",
+            "--groups",
+            groups,
+            "--config",
+            config_path,
+            "--split-preview",
+            modified,
+            "--candidate",
+            chosen["candidate_id"],
+            "--expected-preview-sha256",
+            saved_hash,
+            "--output",
+            rejected,
+        ],
+        expect=2,
+    )
+    assert not rejected.exists()
+    checks.append(
+        "changed_settings_and_even_whitespace_changed_preview_reject_before_output_creation"
+    )
+
+    prepared_preview = fixture / "prepared choices.json"
+    prepared_args = [
+        dataset,
+        "split-preview",
+        "--workspace",
+        workspace,
+        "--job",
+        prepared["job_id"],
+        "--candidate",
+        "43",
+        "4",
+        "16",
+        "--output",
+        prepared_preview,
+        "--json",
+    ]
+    assert isinstance(json.loads(commands.run(prepared_args).stdout), dict)
+    prepared_document = json.loads(prepared_preview.read_text(encoding="utf-8"))
+    assert prepared_document["selection_eligibility"] == "prepared_job_export"
+    assert prepared_document["source_revalidated"] is False
+    prepared_choice = prepared_document["candidates"][1]
+    prepared_selection = [
+        "--split-preview",
+        prepared_preview,
+        "--candidate",
+        prepared_choice["candidate_id"],
+        "--expected-preview-sha256",
+        digest(prepared_preview),
+    ]
+    separate = export_cli(
+        ["--workspace", workspace, "--job", prepared["job_id"], *prepared_selection],
+        fixture / "prepared independent exports",
+    )
+    assert (
+        json.loads((separate / "splits.json").read_text(encoding="utf-8"))
+        == prepared_choice["split_plan"]
+    )
+    checks.append("prepared_route_derives_saved_settings_and_publishes_separate_exact_selection")
+
+    forbidden = Path(prepared["job"]) / "candidate output"
+    commands.run(
+        [
+            dataset,
+            "export",
+            "--workspace",
+            workspace,
+            "--job",
+            prepared["job_id"],
+            *prepared_selection,
+            "--output",
+            forbidden,
+        ],
+        expect=2,
+    )
+    assert not forbidden.exists()
+    rejected = fixture / "incomplete selection output"
+    commands.run(
+        [
+            dataset,
+            "export",
+            "--groups",
+            groups,
+            "--config",
+            config_path,
+            "--split-preview",
+            manual_preview,
+            "--output",
+            rejected,
+        ],
+        expect=2,
+    )
+    assert not rejected.exists()
+    checks.append("job_owned_destination_and_partial_selection_refuse_without_mutating_saved_job")
+
+    # Only generated inspection artifacts are moved, inside this owned fixture.
+    # The caller subsequently moves its generated source offline and verifies
+    # these exports; neither original preview nor source paths may be required.
+    for path in (manual_preview, prepared_preview):
+        destination = path.with_suffix(".unavailable")
+        assert path.resolve().is_relative_to(fixture.resolve())
+        assert destination.resolve().is_relative_to(fixture.resolve()) and not destination.exists()
+        path.rename(destination)
+    assert {str(path): snapshot(path) for path in protected_roots} == protected
+    checks.append("source_saved_job_reviews_home_groups_and_preexisting_exports_preserved")
+    return {
+        "status": "passed",
+        "implementation": implementation_identity(),
+        "checks": checks,
+        "assertions": {"passed": len(checks), "total": len(checks)},
+        "source_application_roots_preserved": True,
+        "assignments_selected_exactly": True,
+        "prepared_job_preserved": True,
+        "legacy_exports_verified": True,
+        "source_offline_verified": False,
+        "human_acceptance": False,
+        "exports": [str(selected), str(direct), str(separate)],
+        "limits": [
+            "Generated fixture; selection does not establish human acceptance or optimality."
+        ],
+    }
+
+
 def exercise(root: Path, wheel: Path, *, require_catalog=False) -> dict:
     from PIL import Image, ImageDraw
 
@@ -728,6 +2769,16 @@ def exercise(root: Path, wheel: Path, *, require_catalog=False) -> dict:
     review_changes = exercise_review_changes(commands, dataset, root, home)
     caption_comparison = exercise_caption_comparison(root, home)
     reviewer_recovery = exercise_reviewer_recovery(root, home)
+    publication_reconnect = exercise_publication_reconnect(root, home)
+    pair_keyboard = exercise_pair_keyboard(root, home)
+    relationship_conflicts = exercise_relationship_conflicts(commands, dataset, root, home)
+    pair_inspection = exercise_pair_inspection(root, home)
+    qualification_navigation = exercise_qualification_navigation(root, home)
+    durable_json = exercise_durable_json(root, home)
+    immutable_configuration = exercise_immutable_configuration(root, home)
+    preparation_readiness = exercise_preparation_readiness(commands, dataset, root, home)
+    storage_inventory = exercise_storage_inventory(commands, dataset, root, home)
+    preparation_progress = exercise_preparation_progress(commands, dataset, root, home)
     caption_explanations = exercise_caption_explanations(root, home, dataset, cache_readiness)
     review_preferences = exercise_review_preferences(root, home)
 
@@ -930,7 +2981,42 @@ def exercise(root: Path, wheel: Path, *, require_catalog=False) -> dict:
     collection_navigation = exercise_collection_navigation(
         commands, dataset, prepared, preparation_workspace
     )
+    copy_actions = exercise_copy_actions(
+        commands, dataset, root, home, source, preparation_workspace, prepared
+    )
+    split_diagnostics = exercise_split_diagnostics(
+        commands, dataset, root, home, source, preparation_workspace, prepared
+    )
+    split_candidates = exercise_split_candidates(
+        commands,
+        dataset,
+        root,
+        home,
+        source,
+        preparation_workspace,
+        prepared,
+        config,
+        groups,
+        exported,
+    )
+    qa_distributions = exercise_qa_distributions(
+        commands, dataset, root, home, source, preparation_workspace
+    )
+    snapshot_comparability = exercise_snapshot_comparability(
+        commands, dataset, root, home, source, preparation_workspace, groups, exported
+    )
     source.rename(root / "offline source images [猫]")
+    for selected_export in split_candidates["exports"]:
+        commands.run([dataset, "verify-export", "--run", selected_export])
+    split_candidates["source_offline_verified"] = True
+    split_candidates["checks"].append(
+        "selected_exports_replay_with_original_preview_and_source_offline"
+    )
+    split_candidates["assertions"] = {
+        "passed": len(split_candidates["checks"]),
+        "total": len(split_candidates["checks"]),
+    }
+    save(root / "split-candidates.json", split_candidates)
     protected_preparation = snapshot(preparation_workspace)
     offline_collection = json.loads(
         commands.run([dataset, "collections", "show", "fixture [猫]", "--json"]).stdout
@@ -1052,6 +3138,21 @@ def exercise(root: Path, wheel: Path, *, require_catalog=False) -> dict:
         "review_changes": review_changes,
         "caption_comparison": caption_comparison,
         "reviewer_recovery": reviewer_recovery,
+        "publication_reconnect": publication_reconnect,
+        "pair_keyboard": pair_keyboard,
+        "relationship_conflicts": relationship_conflicts,
+        "pair_inspection": pair_inspection,
+        "qualification_navigation": qualification_navigation,
+        "durable_json": durable_json,
+        "immutable_configuration": immutable_configuration,
+        "preparation_readiness": preparation_readiness,
+        "storage_inventory": storage_inventory,
+        "preparation_progress": preparation_progress,
+        "copy_actions": copy_actions,
+        "split_diagnostics": split_diagnostics,
+        "split_candidates": split_candidates,
+        "qa_distributions": qa_distributions,
+        "snapshot_comparability": snapshot_comparability,
         "caption_explanations": caption_explanations,
         "review_preferences": review_preferences,
         "recovery_navigation": recovery_navigation,
@@ -2178,6 +4279,1332 @@ def exercise_reviewer_recovery(root, home):
         "limits": [
             "Installed HTTP/resource checks; rendered recovery and request races are separate."
         ],
+    }
+    save(fixture / "qualification.json", receipt)
+    return receipt
+
+
+def make_pair_keyboard_fixture(root):
+    """Create an owned seven-image queue, leaving all 21 pairs unreviewed."""
+    from PIL import Image, ImageDraw
+
+    from image_dataset_train.config import load_config
+    from image_dataset_train.qa import create_qa
+    from image_dataset_train.reviews import publish_groups, review_status
+    from image_dataset_train.runs import run_scan
+    from image_dataset_train.similarity import propose_similar
+
+    fixture = root / "pair keyboard fixture [猫]"
+    source = fixture / "source"
+    source.mkdir(parents=True)
+    for index in range(7):
+        name = f"image-{index + 1:02d}"
+        image = Image.new("RGB", (160, 160), (25 + index * 25, 60, 150))
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((12 + index * 8, 16, 80 + index * 8, 120), fill="white")
+        draw.text((12, 136), name, fill="white")
+        image.save(source / f"{name}.png")
+        (source / f"{name}.txt").write_text(f"generated {name} caption", encoding="utf-8")
+    config_path = fixture / "pair.toml"
+    config_path.write_text(
+        'schema_version=1\n[paths]\nsource="source"\nruns="runs"\nreviews="reviews"\n'
+        'exports="exports"\n[validation]\nmin_short_side=8\n',
+        encoding="utf-8",
+    )
+    config = load_config(config_path)
+    inventory, _ = run_scan(config)
+    similarity, _ = propose_similar(config, inventory, max_distance=64)
+    initial = review_status(config, similarity, limit=100)
+    assert initial["pair_total"] == 21 and initial["revision"] == 0
+    groups, _ = publish_groups(config, similarity)
+    report, _ = create_qa(config, groups, sample_size=7, config_path=config_path)
+    return {
+        "fixture": str(fixture),
+        "config": str(config_path),
+        "source": str(source),
+        "inventory": str(inventory),
+        "similarity": str(similarity),
+        "groups": str(groups),
+        "report": str(report),
+        "initial_pair_count": 21,
+        "initial_revision": 0,
+        "judgment_provenance": "Generated assistant qualification fixture; no human judgments",
+    }
+
+
+def exercise_pair_keyboard(root, home):
+    """Qualify installed pair controls and their real HTTP save/revision contract."""
+    from html.parser import HTMLParser
+    from threading import Thread
+    from urllib.error import HTTPError
+    from urllib.parse import urlencode
+    from urllib.request import Request
+
+    from image_dataset_train.config import load_config
+    from image_dataset_train.review_ui import make_server
+    from image_dataset_train.reviews import ReviewStore
+
+    fixture = make_pair_keyboard_fixture(root)
+    config = load_config(Path(fixture["config"]))
+    report = Path(fixture["report"])
+    protected = {
+        fixture[name]: snapshot(Path(fixture[name]))
+        for name in ("source", "inventory", "similarity", "groups", "report")
+    }
+    home_before = snapshot(home)
+    store = ReviewStore(config.reviews, config.source)
+    initial = store.read()
+    records = []
+    opener = build_opener(ProxyHandler({}))
+
+    class Controls(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.controls = {}
+
+        def handle_starttag(self, tag, attributes):
+            attrs = dict(attributes)
+            if attrs.get("id"):
+                self.controls[attrs["id"]] = (tag, attrs)
+
+    with make_server(config, report, config_path=Path(fixture["config"])) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+
+        def request(route, payload=None, *, expect=200, json_result=True):
+            before = snapshot(Path(fixture["fixture"])), snapshot(home)
+            options = (
+                {}
+                if payload is None
+                else {
+                    "data": json.dumps(payload).encode(),
+                    "headers": {
+                        "Origin": f"http://{server.authority}",
+                        "Content-Type": "application/json",
+                    },
+                }
+            )
+            try:
+                response = opener.open(Request(server.url + route, **options), timeout=20)
+            except HTTPError as error:
+                response = error
+            with response:
+                raw = response.read()
+                assert response.status == expect, (route, response.status, raw)
+                assert response.headers["Cache-Control"] == "no-store"
+            preserved = payload is None or expect != 200
+            if preserved:
+                assert (snapshot(Path(fixture["fixture"])), snapshot(home)) == before
+            records.append(
+                {
+                    "route": route,
+                    "method": "GET" if payload is None else "POST",
+                    "status": expect,
+                    "sha256": hashlib.sha256(raw).hexdigest(),
+                    "all_bytes_preserved": preserved,
+                }
+            )
+            return json.loads(raw) if json_result else raw
+
+        def payload(pair, revision, *, decision="distinct", reason="Generated assistant fixture"):
+            return {
+                "left": pair["left_source_path"],
+                "right": pair["right_source_path"],
+                "decision": decision,
+                "evaluation_set": "",
+                "reason": reason,
+                "expected_revision": revision,
+            }
+
+        try:
+            page = request("", json_result=False)
+            controls = Controls()
+            controls.feed(page.decode("utf-8"))
+            for name in ("pairPreviousItem", "pairNextItem", "saveNextPair"):
+                tag, attrs = controls.controls[name]
+                assert tag == "button" and attrs.get("type") == "button", (name, attrs)
+            for name in ("pairInfo", "pairMessage"):
+                assert controls.controls[name][1].get("tabindex") == "-1"
+            assert "pairKeyboardHelp" in controls.controls
+            assert controls.controls["savePair"][1]["type"] == "submit"
+            first = request("api/pairs?decision=unreviewed&offset=0")
+            last = request("api/pairs?decision=unreviewed&offset=20")
+            assert first["pair_total"] == 21 and len(first["pairs"]) == 20
+            assert first["pair_next_offset"] == 20
+            assert len(last["pairs"]) == 1 and last["pair_next_offset"] is None
+            ordered = first["pairs"] + last["pairs"]
+            assert len({pair["pair_id"] for pair in ordered}) == 21
+            selected, successor = ordered[19], ordered[20]
+            for pair in (selected, successor):
+                compare = request(
+                    "api/compare?"
+                    + urlencode(
+                        {"left": pair["left_source_path"], "right": pair["right_source_path"]}
+                    )
+                )
+                assert compare["pair"]["pair_id"] == pair["pair_id"] and compare["revision"] == 0
+                for side in ("left", "right"):
+                    assert request(compare["pair"][f"{side}_image"], json_result=False).startswith(
+                        b"\xff\xd8"
+                    )
+            saved = request("api/pairs", payload(selected, 0))
+            assert saved["revision"] == 1 and saved["pair_id"] == selected["pair_id"]
+            after_save = store.read()
+            assert len(after_save["history"]) == 1 and len(after_save["pairs"]) == 1
+            filtered = request("api/pairs?decision=unreviewed&offset=0")
+            assert filtered["pair_total"] == 20 and filtered["pair_next_offset"] is None
+            assert filtered["pairs"][19]["pair_id"] == successor["pair_id"]
+            assert request("api/pairs?decision=unreviewed&offset=20")["pairs"] == []
+            assert request("api/pairs", payload(successor, 0), expect=409)["error"]
+            assert request("api/pairs", payload(successor, 1, reason="  "), expect=400)["error"]
+            assert request(
+                "api/pairs", {**payload(successor, 1), "expected_revision": True}, expect=400
+            )["error"]
+            assert store.read() == after_save
+            saved_next = request("api/pairs", payload(successor, 1, decision="related"))
+            assert saved_next["revision"] == 2 and saved_next["pair_id"] == successor["pair_id"]
+            all_rows = request("api/pairs?decision=all&offset=0")["pairs"]
+            all_rows += request("api/pairs?decision=all&offset=20")["pairs"]
+            assert [row["pair_id"] for row in all_rows] == [row["pair_id"] for row in ordered]
+            assert (
+                request("api/pairs?decision=distinct")["pairs"][0]["pair_id"] == selected["pair_id"]
+            )
+            assert (
+                request("api/pairs?decision=related")["pairs"][0]["pair_id"] == successor["pair_id"]
+            )
+            changes = request("api/review-changes")
+            assert changes["current_revision"] == 2
+            assert request("api/assessment")["summary"]["human_accepted"] is False
+        finally:
+            server.shutdown()
+            worker.join(timeout=5)
+            assert not worker.is_alive()
+
+    final = store.read()
+    assert final["revision"] == 2 and len(final["history"]) == 2
+    assert len(final["pairs"]) == 2 and final["images"] == initial["images"]
+    assert final["pairs"][selected["pair_id"]]["decision"] == "distinct"
+    assert final["pairs"][successor["pair_id"]]["decision"] == "related"
+    assert all(snapshot(Path(path)) == before for path, before in protected.items())
+    assert snapshot(home) == home_before
+    receipt = {
+        "status": "passed",
+        **fixture,
+        "http_requests": len(records),
+        "http_records": records,
+        "installed_controls_and_focus_targets_checked": True,
+        "page_boundary_successor_and_filtered_removal_checked": True,
+        "exact_revision_saves_and_stale_conflict_checked": True,
+        "invalid_payloads_preserve_saved_decisions_and_history": True,
+        "durable_generated_pair_decisions": 2,
+        "review_file": str(store.path),
+        "review_sha256": digest(store.path),
+        "source_and_published_artifacts_preserved": True,
+        "browser_rendered": False,
+        "human_acceptance": False,
+        "limits": [
+            "Generated installed HTTP/resource checks; keyboard and browser races are separate."
+        ],
+    }
+    save(Path(fixture["fixture"]) / "qualification.json", receipt)
+    return receipt
+
+
+def make_relationship_conflict_fixture(root):
+    """Owned graph with saved related/distinct edges and an exact-byte alias."""
+    from PIL import Image, ImageDraw
+
+    from image_dataset_train.config import load_config
+    from image_dataset_train.qa import create_qa
+    from image_dataset_train.reviews import ReviewStore, publish_groups, review_link
+    from image_dataset_train.runs import run_scan
+    from image_dataset_train.similarity import propose_similar
+
+    fixture = root / "relationship conflict fixture [猫]"
+    source = fixture / "source"
+    source.mkdir(parents=True)
+    for index, name in enumerate("abcde"):
+        image = Image.new("RGB", (160, 160), (30 + index * 30, 75, 160))
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((12 + index * 9, 16, 90 + index * 9, 120), fill="white")
+        draw.text((12, 136), name, fill="white")
+        image.save(source / f"{name}.png")
+        (source / f"{name}.txt").write_text(f"generated {name} caption", encoding="utf-8")
+    shutil.copyfile(source / "a.png", source / "a-alias.png")
+    (source / "a-alias.txt").write_text("generated alias caption", encoding="utf-8")
+    config_path = fixture / "conflicts.toml"
+    config_path.write_text(
+        'schema_version=1\n[paths]\nsource="source"\nruns="runs"\nreviews="reviews"\n'
+        'exports="exports"\n[validation]\nmin_short_side=8\n',
+        encoding="utf-8",
+    )
+    config = load_config(config_path)
+    inventory, _ = run_scan(config)
+    similarity, _ = propose_similar(config, inventory, max_distance=64)
+    saved = []
+    for left, right, decision in (
+        ("a.png", "b.png", "related"),
+        ("b.png", "c.png", "related"),
+        ("a.png", "d.png", "distinct"),
+    ):
+        saved.append(
+            review_link(
+                config,
+                similarity,
+                [left, right],
+                decision,
+                f"Generated assistant fixture: {left} / {right} {decision}",
+                expected_revision=len(saved),
+            )
+        )
+    groups, _ = publish_groups(config, similarity)
+    report, _ = create_qa(config, groups, sample_size=6, config_path=config_path)
+    store = ReviewStore(config.reviews, config.source)
+    return {
+        "fixture": str(fixture),
+        "config": str(config_path),
+        "source": str(source),
+        "inventory": str(inventory),
+        "similarity": str(similarity),
+        "groups": str(groups),
+        "report": str(report),
+        "review_file": str(store.path),
+        "revision": 3,
+        "cases": {
+            "transitive": {"left": "a.png", "right": "c.png", "decision": "distinct"},
+            "joining": {"left": "c.png", "right": "d.png", "decision": "related"},
+            "exact": {"left": "a.png", "right": "a-alias.png", "decision": "distinct"},
+        },
+        "saved_relationships": saved,
+        "judgment_provenance": "Generated assistant qualification fixture; no human judgments",
+    }
+
+
+def exercise_relationship_conflicts(commands, dataset, root, home):
+    """Installed CLI/HTTP rejection witnesses and guarded history restoration."""
+    from threading import Thread
+    from urllib.error import HTTPError
+    from urllib.parse import urlencode
+    from urllib.request import Request
+
+    from image_dataset_train.config import load_config
+    from image_dataset_train.review_ui import make_server
+    from image_dataset_train.reviews import ReviewStore, review_link
+
+    fixture = make_relationship_conflict_fixture(root)
+    config = load_config(Path(fixture["config"]))
+    similarity = Path(fixture["similarity"])
+    store = ReviewStore(config.reviews, config.source)
+    initial = store.read()
+    review_before = store.path.read_bytes()
+    protected = {
+        fixture[name]: snapshot(Path(fixture[name]))
+        for name in ("source", "inventory", "similarity", "groups", "report")
+    }
+    records, witnesses = [], {}
+    opener = build_opener(ProxyHandler({}))
+
+    with make_server(config, Path(fixture["report"])) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+
+        def request(route, payload=None, *, expect=200, raw=False):
+            before = snapshot(Path(fixture["fixture"])), snapshot(home)
+            options = (
+                {}
+                if payload is None
+                else {
+                    "data": json.dumps(payload).encode(),
+                    "headers": {
+                        "Origin": f"http://{server.authority}",
+                        "Content-Type": "application/json",
+                    },
+                }
+            )
+            try:
+                response = opener.open(Request(server.url + route, **options), timeout=20)
+            except HTTPError as error:
+                response = error
+            with response:
+                value = response.read()
+                assert response.status == expect, (route, response.status, value)
+                assert response.headers["Cache-Control"] == "no-store"
+            assert (snapshot(Path(fixture["fixture"])), snapshot(home)) == before
+            records.append(
+                {
+                    "route": route,
+                    "method": "GET" if payload is None else "POST",
+                    "status": expect,
+                    "sha256": hashlib.sha256(value).hexdigest(),
+                    "all_bytes_preserved": True,
+                }
+            )
+            return value if raw else json.loads(value)
+
+        try:
+            page = request("", raw=True)
+            assert b"relationship_conflict" in page
+            for name, case in fixture["cases"].items():
+                payload = {
+                    **case,
+                    "expected_revision": 3,
+                    "reason": "Generated assistant rejected conflict",
+                    "evaluation_set": "",
+                }
+                error = request("api/pairs", payload, expect=400)
+                witness = error["relationship_conflict"]
+                assert witness["schema_version"] == 1 and witness["review_revision"] == 3
+                assert witness["source"] == str(config.source)
+                assert witness["inventory_manifest_sha256"]
+                assert witness["attempted"]["kind"] == "pairs"
+                assert witness["attempted"]["record"]["decision"] == case["decision"]
+                assert witness["path"] and witness["distinct_pair"]["pair_id"]
+                for edge in [witness["distinct_pair"], *witness["path"]]:
+                    for side in ("left", "right"):
+                        assert (
+                            digest(config.source / edge[side]["source_path"])
+                            == edge[side]["sha256"]
+                        )
+                if name == "exact":
+                    assert len(witness["path"]) == 1
+                    assert witness["path"][0]["kind"] == "exact"
+                    assert witness["editable_pairs"] == []
+                elif name == "joining":
+                    assert witness["distinct_pair"]["origin"] == "saved"
+                    assert any(edge["origin"] == "attempted" for edge in witness["path"])
+                else:
+                    assert witness["distinct_pair"]["origin"] == "attempted"
+                    assert len(witness["path"]) == 2
+                    assert all(edge["origin"] == "saved" for edge in witness["path"])
+                    assert request("api/pairs", payload, expect=400) == error
+                witnesses[name] = witness
+            case = fixture["cases"]["transitive"]
+            payload = {**case, "expected_revision": 2, "reason": "Generated assistant stale"}
+            assert "relationship_conflict" not in request("api/pairs", payload, expect=409)
+            assert "relationship_conflict" not in request(
+                "api/pairs", {**payload, "expected_revision": 3, "reason": " "}, expect=400
+            )
+            current = request("api/compare?" + urlencode({"left": "a.png", "right": "b.png"}))
+            assert current["revision"] == 3 and current["pair"]["decision"] == "related"
+            assert not request("api/assessment")["summary"]["human_accepted"]
+            path = config.source / "a.png"
+            original = path.read_bytes()
+            try:
+                path.write_bytes(original + b"generated content drift")
+                rejected = request("api/pairs", {**payload, "expected_revision": 3}, expect=400)
+                assert "relationship_conflict" not in rejected
+                assert "Source changed" in rejected["error"]
+            finally:
+                path.write_bytes(original)
+        finally:
+            server.shutdown()
+            worker.join(timeout=5)
+            assert not worker.is_alive()
+
+    selectors = ["--run", similarity, "--config", fixture["config"]]
+    for name, case in fixture["cases"].items():
+        args = [
+            dataset,
+            "review",
+            *selectors,
+            "--link",
+            case["left"],
+            case["right"],
+            "--decision",
+            case["decision"],
+            "--reason",
+            "Generated assistant CLI rejection",
+        ]
+        result = commands.run([*args, "--json"], expect=2)
+        witness = json.loads(result.stdout)["relationship_conflict"]
+        assert witness["path"] == witnesses[name]["path"]
+        assert witness["distinct_pair"] == witnesses[name]["distinct_pair"]
+        assert witness["review_revision"] == 3 and "error:" in result.stderr
+        if name == "transitive":
+            plain = commands.run(args, expect=2)
+            assert not plain.stdout and "a.png" in plain.stderr and "c.png" in plain.stderr
+            assert digest(config.source / "b.png") in plain.stderr
+    assert store.path.read_bytes() == review_before and store.read() == initial
+
+    # A later explicit setup creates a contradictory historical restoration preview.
+    review_link(
+        config,
+        similarity,
+        ["a.png", "d.png"],
+        "unreviewed",
+        "Generated assistant restore setup",
+        expected_revision=3,
+    )
+    review_link(
+        config,
+        similarity,
+        ["c.png", "d.png"],
+        "related",
+        "Generated assistant restore setup",
+        expected_revision=4,
+    )
+    restore_before = store.path.read_bytes()
+    preview = json.loads(
+        commands.run(
+            [
+                dataset,
+                "review-history",
+                "restore",
+                *selectors,
+                "--revision",
+                "3",
+                "--json",
+            ]
+        ).stdout
+    )
+    rejected = commands.run(
+        [
+            dataset,
+            "review-history",
+            "restore",
+            *selectors,
+            "--revision",
+            "3",
+            "--apply",
+            "--expected-revision",
+            "5",
+            "--expected-plan-sha256",
+            preview["plan_sha256"],
+            "--reason",
+            "Generated assistant rejected restoration",
+            "--reviewer",
+            "assistant smoke",
+            "--reviewer-kind",
+            "assistant",
+            "--json",
+        ],
+        expect=2,
+    )
+    restored_witness = json.loads(rejected.stdout)["relationship_conflict"]
+    assert restored_witness["review_revision"] == 5
+    assert restored_witness["distinct_pair"]["origin"] == "attempted"
+    assert store.path.read_bytes() == restore_before
+    final = store.read()
+    assert final["revision"] == len(final["history"]) == 5
+    assert final["history"][:3] == initial["history"] and final["images"] == initial["images"]
+    assert all(snapshot(Path(path)) == before for path, before in protected.items())
+    receipt = {
+        "status": "passed",
+        **fixture,
+        "http_requests": len(records),
+        "http_records": records,
+        "witnesses": witnesses,
+        "restore_witness": restored_witness,
+        "cli_json_and_text_checked": True,
+        "structured_http_witnesses_checked": True,
+        "deterministic_repeated_rejection": True,
+        "stale_revision_and_content_rejected": True,
+        "no_review_write_on_rejection": True,
+        "guarded_restore_conflict_checked": True,
+        "source_and_published_artifacts_preserved": True,
+        "initial_history_preserved": True,
+        "final_revision": final["revision"],
+        "review_sha256": digest(store.path),
+        "browser_rendered": False,
+        "human_acceptance": False,
+        "limits": [
+            "Generated installed fixture; no actual collection or human acceptance.",
+            "Existing coordination lockfiles and CLI diagnostic logs are permitted.",
+        ],
+    }
+    save(Path(fixture["fixture"]) / "qualification.json", receipt)
+    return receipt
+
+
+def make_pair_inspection_fixture(root):
+    """Owned varied-size, alpha, orientation and alias images for pair inspection."""
+    from PIL import Image, ImageDraw, ImageOps
+
+    from image_dataset_train.config import load_config
+    from image_dataset_train.qa import create_qa
+    from image_dataset_train.reviews import ReviewStore, publish_groups, review_link
+    from image_dataset_train.runs import run_scan
+    from image_dataset_train.similarity import propose_similar
+
+    fixture = root / "pair inspection fixture [猫]"
+    source = fixture / "source"
+    source.mkdir(parents=True)
+    for name, size in (("wide-猫.png", (1536, 768)), ("tall.png", (768, 1536))):
+        image = Image.new("RGBA", size, (28, 80, 140, 255))
+        drawing = ImageDraw.Draw(image)
+        for x in range(0, size[0], 64):
+            drawing.line((x, 0, x, size[1] - 1), fill=(255, 255, 255, 255), width=1)
+        for y in range(0, size[1], 64):
+            drawing.line((0, y, size[0] - 1, y), fill=(255, 205, 30, 255), width=1)
+        drawing.rectangle((0, 0, 127, 127), fill=(220, 30, 40, 0))
+        drawing.rectangle((128, 0, 255, 127), fill=(20, 220, 80, 128))
+        drawing.rectangle((300, 300, 450, 450), fill=(255, 40, 60, 255))
+        drawing.text((320, 470), name, fill="white")
+        image.save(source / name)
+    shutil.copyfile(source / "wide-猫.png", source / "wide-alias.png")
+    rotated = Image.new("RGB", (1200, 800), (30, 150, 80))
+    drawing = ImageDraw.Draw(rotated)
+    drawing.rectangle((0, 0, 200, 350), fill="red")
+    drawing.rectangle((1000, 600, 1199, 799), fill="blue")
+    orientation = Image.Exif()
+    orientation[274] = 6
+    rotated.save(source / "rotated.jpg", exif=orientation, quality=95)
+    palette = Image.new("P", (960, 540), 0)
+    palette.putpalette([20, 30, 40, 255, 200, 10] + [0] * 762)
+    ImageDraw.Draw(palette).rectangle((80, 80, 879, 459), fill=1)
+    palette.save(source / "palette.png", transparency=0)
+    Image.new("RGB", (120, 80), (180, 80, 210)).save(source / "small.png")
+    expected = {}
+    for path in sorted(source.iterdir()):
+        with Image.open(path) as image:
+            rgba = ImageOps.exif_transpose(image).convert("RGBA")
+            expected[path.name] = {
+                "source_sha256": digest(path),
+                "size": list(rgba.size),
+                "rgba_sha256": hashlib.sha256(rgba.tobytes()).hexdigest(),
+                "alpha_extrema": list(rgba.getchannel("A").getextrema()),
+            }
+        path.with_suffix(".txt").write_text(
+            "generated assistant inspection fixture", encoding="utf-8"
+        )
+    config_path = fixture / "inspection.toml"
+    config_path.write_text(
+        'schema_version=1\n[paths]\nsource="source"\nruns="runs"\nreviews="reviews"\n'
+        'exports="exports"\n[validation]\nmin_short_side=8\n',
+        encoding="utf-8",
+    )
+    config = load_config(config_path)
+    inventory, _ = run_scan(config)
+    similarity, _ = propose_similar(config, inventory, max_distance=64)
+    saved = review_link(
+        config,
+        similarity,
+        ["wide-猫.png", "tall.png"],
+        "related",
+        "Generated assistant fixture: shared grid family",
+        expected_revision=0,
+    )
+    groups, _ = publish_groups(config, similarity)
+    report, _ = create_qa(config, groups, sample_size=6, config_path=config_path)
+    store = ReviewStore(config.reviews, config.source)
+    return {
+        "fixture": str(fixture),
+        "config": str(config_path),
+        "source": str(source),
+        "inventory": str(inventory),
+        "similarity": str(similarity),
+        "groups": str(groups),
+        "report": str(report),
+        "review_file": str(store.path),
+        "revision": 1,
+        "saved_relationships": [saved],
+        "expected_images": expected,
+        "judgment_provenance": "Generated assistant qualification fixture; no human judgments",
+    }
+
+
+def exercise_pair_inspection(root, home):
+    """Installed full-resolution source delivery and read-only recovery contract."""
+    import io
+    from dataclasses import replace
+    from threading import Thread
+    from urllib.error import HTTPError
+    from urllib.parse import urlencode
+
+    from PIL import Image
+
+    from image_dataset_train.config import load_config
+    from image_dataset_train.review_ui import make_server
+    from image_dataset_train.reviews import ReviewStore
+
+    fixture = make_pair_inspection_fixture(root)
+    config = load_config(Path(fixture["config"]))
+    store = ReviewStore(config.reviews, config.source)
+    original_review = store.path.read_bytes()
+    protected = snapshot(Path(fixture["fixture"]))
+    original_home = snapshot(home)
+    records, images, addresses = [], {}, {}
+    opener = build_opener(ProxyHandler({}))
+    with make_server(config, Path(fixture["report"])) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+
+        def request(route, *, expect=200):
+            before = snapshot(Path(fixture["fixture"])), snapshot(home)
+            try:
+                response = opener.open(server.url + route, timeout=20)
+            except HTTPError as error:
+                response = error
+            with response:
+                raw = response.read()
+                assert response.status == expect, (route, response.status, raw[:200])
+                assert response.headers["Cache-Control"] == "no-store"
+                content_type = response.headers.get_content_type()
+            assert before == (snapshot(Path(fixture["fixture"])), snapshot(home))
+            records.append(
+                {
+                    "method": "GET",
+                    "route": route,
+                    "status": expect,
+                    "content_type": content_type,
+                    "response_bytes": len(raw),
+                    "response_sha256": hashlib.sha256(raw).hexdigest(),
+                    "all_bytes_preserved": True,
+                }
+            )
+            return raw, content_type
+
+        try:
+            page, kind = request("")
+            assert kind == "text/html" and b"leftPairImage" in page
+            assert all(
+                marker in page
+                for marker in (
+                    b"createPairInspection",
+                    b"leftPairViewport",
+                    b"rightPairActual",
+                    b"syncPairViews",
+                    b"resetPairViews",
+                )
+            )
+            for name, expected in fixture["expected_images"].items():
+                other = "small.png" if name != "small.png" else "tall.png"
+                raw, _ = request("api/compare?" + urlencode({"left": name, "right": other}))
+                pair = json.loads(raw)["pair"]
+                side = "left" if pair["left_source_path"] == name else "right"
+                assert pair[side + "_sha256"] == expected["source_sha256"]
+                full = pair[side + "_full_image"]
+                assert full != pair[side + "_image"]
+                addresses[name] = full
+                raw, kind = request(full + "&retry=installed-full")
+                assert kind == "image/png"
+                with Image.open(io.BytesIO(raw)) as decoded:
+                    decoded.load()
+                    assert decoded.format == "PNG" and decoded.mode == "RGBA"
+                    assert list(decoded.size) == expected["size"]
+                    assert hashlib.sha256(decoded.tobytes()).hexdigest() == expected["rgba_sha256"]
+                    assert list(decoded.getchannel("A").getextrema()) == expected["alpha_extrema"]
+                    assert not decoded.getexif().get(274)
+                images[name] = {**expected, "full_image": full}
+                if name == "wide-猫.png":
+                    preview, kind = request(pair[side + "_image"])
+                    assert kind == "image/jpeg"
+                    with Image.open(io.BytesIO(preview)) as decoded:
+                        assert max(decoded.size) == 640
+            assert addresses["wide-猫.png"] != addresses["wide-alias.png"]
+            assert images["wide-猫.png"]["rgba_sha256"] == images["wide-alias.png"]["rgba_sha256"]
+            wide = addresses["wide-猫.png"]
+            for suffix in ("&resolution=preview", "&extra=1", "&retry=1&retry=2"):
+                raw, kind = request(wide + suffix, expect=400)
+                assert kind == "application/json" and json.loads(raw)["error"]
+            request(wide.replace("resolution=full", "resolution=invalid"), expect=400)
+            request("pair-image/unknown?resolution=full", expect=400)
+            session = next(iter(server.review_sessions.values()))
+            for bounds in ({"max_decode_pixels": 100}, {"max_file_bytes": 8}):
+                session.config = replace(config, validation=replace(config.validation, **bounds))
+                try:
+                    raw, _ = request(wide, expect=400)
+                    assert json.loads(raw)["error"]
+                finally:
+                    session.config = config
+            source_path = config.source / "wide-猫.png"
+            saved_bytes = source_path.read_bytes()
+            try:
+                source_path.write_bytes(saved_bytes + b"generated source drift")
+                request(wide, expect=400)
+            finally:
+                source_path.write_bytes(saved_bytes)
+            missing = source_path.with_suffix(".temporarily-missing")
+            assert not missing.exists()
+            source_path.rename(missing)
+            try:
+                request(wide, expect=400)
+            finally:
+                missing.rename(source_path)
+            retried, kind = request(wide + "&retry=after-restore")
+            assert kind == "image/png"
+            with Image.open(io.BytesIO(retried)) as image:
+                assert (
+                    hashlib.sha256(image.tobytes()).hexdigest()
+                    == images["wide-猫.png"]["rgba_sha256"]
+                )
+        finally:
+            server.shutdown()
+            worker.join(5)
+            assert not worker.is_alive()
+    assert snapshot(Path(fixture["fixture"])) == protected
+    assert snapshot(home) == original_home
+    assert store.path.read_bytes() == original_review
+    state = store.read()
+    assert state["revision"] == len(state["history"]) == 1
+    receipt = {
+        "status": "passed",
+        **fixture,
+        "http_requests": len(records),
+        "http_records": records,
+        "images": images,
+        "native_dimensions_and_decoded_pixels_checked": True,
+        "orientation_and_transparency_checked": True,
+        "exact_alias_identity_checked": True,
+        "byte_pixel_limits_and_request_validation_checked": True,
+        "source_drift_missing_and_retry_checked": True,
+        "source_artifacts_reviews_home_preserved": True,
+        "requests_only_get": True,
+        "review_sha256": digest(store.path),
+        "final_revision": state["revision"],
+        "browser_rendered": False,
+        "human_acceptance": False,
+        "limits": [
+            "Generated installed HTTP/pixel contract; zoom/pan interaction is separately qualified."
+        ],
+    }
+    save(Path(fixture["fixture"]) / "qualification.json", receipt)
+    return receipt
+
+
+def make_qualification_navigation_fixture(root):
+    """Generate mixed-attribution evidence; no actual user or trainer judgments."""
+    from PIL import Image, ImageDraw
+
+    from image_dataset_train.assessments import PilotAssessment
+    from image_dataset_train.config import load_config
+    from image_dataset_train.exporting import export_dataset
+    from image_dataset_train.implementation import implementation_identity
+    from image_dataset_train.qa import create_qa
+    from image_dataset_train.reviews import ReviewStore, publish_groups, review_image
+    from image_dataset_train.runs import run_scan
+    from image_dataset_train.similarity import propose_similar
+    from image_dataset_train.trainer_receipts import trainer_pin
+
+    fixture = root / "qualification navigation fixture [猫]"
+    source = fixture / "source"
+    source.mkdir(parents=True)
+    names = [f"image-{index:02d}.png" for index in range(1, 7)]
+    for index, name in enumerate(names):
+        image = Image.new("RGB", (192 + index * 16, 192), (30 + 25 * index, 90, 150))
+        drawing = ImageDraw.Draw(image)
+        drawing.rectangle((12 + 16 * index, 12, 44 + 16 * index, 120), fill="white")
+        drawing.text((12, 150), name, fill="yellow")
+        image.save(source / name)
+        (source / name).with_suffix(".txt").write_text(
+            "generated geometric fixture", encoding="utf-8"
+        )
+    config_path = fixture / "qualification.toml"
+    config_path.write_text(
+        'schema_version=1\n[paths]\nsource="source"\nruns="runs"\nreviews="reviews"\n'
+        'exports="exports"\n[validation]\nmin_short_side=8\n',
+        encoding="utf-8",
+    )
+    config = load_config(config_path)
+    inventory, _ = run_scan(config)
+    similarity, _ = propose_similar(config, inventory, max_distance=0)
+    for name in names:
+        review_image(
+            config,
+            similarity,
+            name,
+            decision="include",
+            reason="Generated assistant qualification fixture inclusion",
+        )
+    groups, _ = publish_groups(config, similarity)
+    exported, _ = export_dataset(config, groups)
+    report, _ = create_qa(config, exported, sample_size=6, config_path=config_path)
+    assessments = PilotAssessment(config.reviews, report)
+    entries = {entry["source_path"]: entry for entry in assessments.entries.values()}
+    for name, verdict, kind in (
+        (names[1], "unreviewed", "assistant"),
+        (names[2], "needs_changes", "assistant"),
+        (names[3], "rejected", "assistant"),
+        (names[4], "accepted", "assistant"),
+        (names[5], "accepted", "human"),
+    ):
+        assessments.save(
+            {
+                "image_id": entries[name]["id"],
+                "verdict": verdict,
+                "caption_check": "correct" if verdict == "accepted" else "not_checked",
+                "label_checks": {},
+                "reviewer": f"Generated simulated {kind} fixture",
+                "reviewer_kind": kind,
+                "notes": "Synthetic attribution contract, not real acceptance",
+                "expected_revision": assessments.read()["revision"],
+            }
+        )
+    # Retain a coherent legacy record to test unknown attribution without upgrading it.
+    legacy = assessments.read()
+    legacy["images"][entries[names[3]]["id"]].pop("reviewer_kind")
+    for event in legacy["history"]:
+        if event["image_id"] == entries[names[3]]["id"]:
+            event["record"].pop("reviewer_kind")
+    save(assessments.path, legacy)
+    assert assessments.summary()["human_accepted"] is False
+    receipts = {}
+    for number, qualified in ((1, False), (2, True)):
+        directory = config.runs / f"generated-trainer-navigation-{number}"
+        directory.mkdir()
+        result = {
+            **trainer_pin(),
+            "implementation": implementation_identity(),
+            "qualified": qualified,
+            "training_step_executed": False,
+            "export": str(exported),
+            "export_run_sha256": digest(exported / "run.json"),
+            "export_manifest_sha256": digest(exported / "manifest.jsonl"),
+            "evidence_kind": "Generated navigation fixture; no trainer executed",
+        }
+        if not qualified:
+            result.update(revision="0" * 40, error="Generated historical import failure")
+        save(directory / "result.json", result)
+        (directory / "loader.log").write_text(
+            "Generated qualification navigation receipt; no trainer executed.\n", encoding="utf-8"
+        )
+        save(
+            directory / "run.json",
+            {
+                "schema_version": 1,
+                "implementation": implementation_identity(),
+                "stage": "trainer-check",
+                "run_id": directory.name,
+                "status": "completed" if qualified else "failed",
+                "completed_at": f"2026-11-14T00:00:0{number}+00:00",
+                "files": {name: digest(directory / name) for name in ("result.json", "loader.log")},
+            },
+        )
+        receipts["current" if qualified else "failed"] = str(directory)
+    review_image(
+        config,
+        similarity,
+        names[2],
+        caption="Generated assistant corrected caption",
+        reason="Generated assistant snapshot-change fixture",
+    )
+    reviews = ReviewStore(config.reviews, config.source)
+    return {
+        "fixture": str(fixture),
+        "config": str(config_path),
+        "source": str(source),
+        "inventory": str(inventory),
+        "similarity": str(similarity),
+        "groups": str(groups),
+        "export": str(exported),
+        "report": str(report),
+        "report_sha256": assessments.digest,
+        "assessment_file": str(assessments.path),
+        "assessment_revision": assessments.read()["revision"],
+        "review_file": str(reviews.path),
+        "review_revision": reviews.read()["revision"],
+        "receipts": receipts,
+        "images": {name: {"id": e["id"], "sha256": e["sha256"]} for name, e in entries.items()},
+        "judgment_provenance": (
+            "Generated assistant test fixture, including simulated human/legacy records; "
+            "no real human acceptance"
+        ),
+    }
+
+
+def exercise_qualification_navigation(root, home):
+    """Exercise installed read-only exact navigation and stale target rejection."""
+    from threading import Thread
+    from urllib.error import HTTPError
+    from urllib.parse import urlencode
+    from urllib.request import Request
+
+    from image_dataset_train.assessments import PilotAssessment
+    from image_dataset_train.config import load_config
+    from image_dataset_train.review_ui import make_server
+    from image_dataset_train.reviews import review_image
+
+    fixture = make_qualification_navigation_fixture(root)
+    owned = Path(fixture["fixture"])
+    config = load_config(Path(fixture["config"]))
+    report = Path(fixture["report"])
+    protected = snapshot(owned), snapshot(home)
+    records = []
+    opener = build_opener(ProxyHandler({}))
+    with make_server(config, report, config_path=Path(fixture["config"])) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+
+        def request(query=None, *, expect=200):
+            route = "api/qualification" + ("?" + urlencode(query) if query else "")
+            before = snapshot(owned), snapshot(home)
+            try:
+                response = opener.open(Request(server.url + route), timeout=20)
+            except HTTPError as error:
+                response = error
+            with response:
+                raw = response.read()
+                assert response.status == expect, (route, response.status, raw)
+                assert response.headers["Cache-Control"] == "no-store"
+                result = json.loads(raw)
+            assert before == (snapshot(owned), snapshot(home)), route
+            records.append(
+                {
+                    "method": "GET",
+                    "route": route,
+                    "status": expect,
+                    "response_sha256": hashlib.sha256(raw).hexdigest(),
+                    "all_bytes_preserved": True,
+                }
+            )
+            return result
+
+        def target(section, state, **options):
+            return {"target": section, "token": state[section]["token"], **options}
+
+        try:
+            state = request()
+            assert state["report"]["sha256"] == fixture["report_sha256"]
+            assert all(state[k]["status"] == "ready" for k in ("pilot", "receipt", "changes"))
+            assert state["pilot"]["counts"] == {"unassessed": 2, "needs_attention": 2}
+            assert not state["pilot"]["summary"]["human_accepted"]
+            for queue, names in (
+                ("unassessed", ["image-01.png", "image-02.png"]),
+                ("needs_attention", ["image-03.png", "image-04.png"]),
+            ):
+                result = request(target("pilot", state, queue=queue))
+                assert sorted(x["source_path"] for x in result["images"]) == names
+                for row in result["images"]:
+                    expected = fixture["images"][row["source_path"]]
+                    assert row["image_id"] == expected["id"] and row["sha256"] == expected["sha256"]
+            kinds = {
+                x["source_path"]: x["reviewer_kind"]
+                for x in state["pilot"]["queues"]["needs_attention"]
+            }
+            assert kinds == {"image-03.png": "assistant", "image-04.png": "unknown"}
+            for kind in ("current", "failed"):
+                desired = state["receipt"][kind]
+                assert desired["id"] == Path(fixture["receipts"][kind]).name
+                result = request(target("receipt", state, receipt_id=desired["id"]))
+                assert result["receipt"] == desired
+                assert desired["current_pin"] is (kind == "current")
+                assert (
+                    result["training"]["latest_receipt"]
+                    == Path(fixture["receipts"]["current"]).name
+                )
+            changes = request(target("changes", state))
+            assert changes["changes"]["inspection_sha256"] == state["changes"]["inspection_sha256"]
+            assert state["changes"]["net_change_count"] == 1
+            for query in (
+                {"unexpected": "x"},
+                {"target": "pilot", "queue": "unassessed"},
+                target("pilot", state, queue="invalid"),
+            ):
+                assert request(query, expect=400)["error"]
+            assert request(
+                target("pilot", state, queue="unassessed") | {"token": state["changes"]["token"]},
+                expect=409,
+            )["error"]
+
+            assessment_path = Path(fixture["assessment_file"])
+            original = assessment_path.read_bytes()
+            try:
+                assessment = PilotAssessment(config.reviews, report)
+                assessment.save(
+                    {
+                        "image_id": fixture["images"]["image-01.png"]["id"],
+                        "verdict": "needs_changes",
+                        "caption_check": "not_checked",
+                        "label_checks": {},
+                        "reviewer": "Generated assistant stale-target probe",
+                        "reviewer_kind": "assistant",
+                        "notes": "Generated race only",
+                        "expected_revision": fixture["assessment_revision"],
+                    }
+                )
+                assert request(target("pilot", state, queue="unassessed"), expect=409)["error"]
+                assert request()["pilot"]["counts"] == {"unassessed": 1, "needs_attention": 3}
+            finally:
+                assessment_path.write_bytes(original)
+
+            review_path = Path(fixture["review_file"])
+            original = review_path.read_bytes()
+            try:
+                review_image(
+                    config,
+                    Path(fixture["similarity"]),
+                    "image-02.png",
+                    caption="Generated concurrent correction",
+                    reason="Generated assistant race",
+                )
+                assert request(target("changes", state), expect=409)["error"]
+            finally:
+                review_path.write_bytes(original)
+
+            receipt = Path(fixture["receipts"]["current"])
+            metadata_path, result_path = receipt / "run.json", receipt / "result.json"
+            original_meta, original_result = metadata_path.read_bytes(), result_path.read_bytes()
+            try:
+                payload = json.loads(original_result)
+                payload["qualified"] = False
+                payload["error"] = "Generated same-ID replacement"
+                save(result_path, payload)
+                metadata = json.loads(original_meta)
+                metadata["status"] = "failed"
+                metadata["files"]["result.json"] = digest(result_path)
+                save(metadata_path, metadata)
+                assert request(target("receipt", state, receipt_id=receipt.name), expect=409)[
+                    "error"
+                ]
+            finally:
+                result_path.write_bytes(original_result)
+                metadata_path.write_bytes(original_meta)
+
+            for name in ("run.json", "entries.jsonl"):
+                path = report / name
+                original = path.read_bytes()
+                try:
+                    path.write_bytes(original + b" ")
+                    assert request(target("pilot", state, queue="unassessed"), expect=409)["error"]
+                finally:
+                    path.write_bytes(original)
+            restored = request()
+            assert all(
+                restored[k]["token"] == state[k]["token"] for k in ("pilot", "receipt", "changes")
+            )
+        finally:
+            server.shutdown()
+            worker.join(timeout=5)
+            assert not worker.is_alive()
+    assert protected == (snapshot(owned), snapshot(home))
+    receipt = {
+        **fixture,
+        "status": "passed",
+        "http_requests": len(records),
+        "http_records": records,
+        "exact_report_pilot_content_and_assessment_checked": True,
+        "mixed_and_legacy_attribution_preserved": True,
+        "exact_current_historical_receipt_export_pin_checked": True,
+        "changed_snapshot_navigation_checked": True,
+        "stale_targets_rejected": True,
+        "source_artifacts_reviews_home_preserved": True,
+        "requests_only_get": True,
+        "browser_rendered": False,
+        "human_acceptance": False,
+        "trainer_executed": False,
+    }
+    save(owned / "qualification.json", receipt)
+    return receipt
+
+
+def exercise_publication_reconnect(root, home):
+    """Qualify installed reconnect reads and durable publication through real HTTP."""
+    from contextlib import contextmanager
+    from html.parser import HTMLParser
+    from threading import Event, Thread
+    from unittest.mock import patch
+    from urllib.error import HTTPError
+    from urllib.request import Request
+
+    from PIL import Image, ImageDraw
+
+    from image_dataset_train.config import load_config
+    from image_dataset_train.qa import create_qa
+    from image_dataset_train.review_ui import make_server
+    from image_dataset_train.reviews import publish_groups, review_image, review_pair, review_status
+    from image_dataset_train.runs import run_scan
+    from image_dataset_train.similarity import propose_similar
+
+    fixture = root / "publication reconnect fixture [猫]"
+    source = fixture / "source"
+    source.mkdir(parents=True)
+    for index, name in enumerate(("first", "second")):
+        image = Image.new("RGB", (96, 96), (60 * index, 90, 180))
+        ImageDraw.Draw(image).rectangle((10 + index * 20, 10, 60, 80), fill="white")
+        image.save(source / f"{name}.png")
+        (source / f"{name}.txt").write_text(f"generated {name} caption", encoding="utf-8")
+    config_path = fixture / "publication.toml"
+    config_path.write_text(
+        'schema_version=1\n[paths]\nsource="source"\nruns="runs"\nreviews="reviews"\n'
+        'exports="exports"\n[validation]\nmin_short_side=8\n',
+        encoding="utf-8",
+    )
+    config = load_config(config_path)
+    inventory, _ = run_scan(config)
+    similarity, _ = propose_similar(config, inventory, max_distance=64)
+    for pair in review_status(config, similarity, limit=100)["pairs"]:
+        review_pair(config, similarity, pair["pair_id"], "distinct", "Generated fixture")
+    for name in ("first.png", "second.png"):
+        review_image(config, similarity, name, decision="include", reason="Generated fixture")
+    groups, _ = publish_groups(config, similarity)
+    report, _ = create_qa(config, groups, sample_size=1, config_path=config_path)
+    protected = {str(p): snapshot(p) for p in (source, inventory, similarity, groups, report)}
+    original_reviews = snapshot(config.reviews)
+    home_before = snapshot(home)
+    records = []
+    opener = build_opener(ProxyHandler({}))
+
+    class Controls(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.fieldsets, self.controls = [], {}
+
+        def handle_starttag(self, tag, attributes):
+            attrs = dict(attributes)
+            if tag == "fieldset":
+                self.fieldsets.append(attrs.get("id"))
+            if attrs.get("id"):
+                self.controls[attrs["id"]] = (tag, attrs.get("type"), tuple(self.fieldsets))
+
+        def handle_endtag(self, tag):
+            if tag == "fieldset":
+                self.fieldsets.pop()
+
+    @contextmanager
+    def serving():
+        with make_server(config, report, config_path=config_path) as server:
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                yield server
+            finally:
+                for session in server.review_sessions.values():
+                    session.publication.wait()
+                server.shutdown()
+                worker.join(timeout=5)
+                assert not worker.is_alive()
+
+    def request(server, route, payload=None, *, expect=200, json_result=True):
+        locks = {session.publication.lock_path for session in server.review_sessions.values()}
+
+        def fixture_bytes():
+            # Windows holds these synchronization handles exclusively during publication.
+            return {
+                p.relative_to(fixture).as_posix(): digest(p)
+                for p in fixture.rglob("*")
+                if p.is_file() and p not in locks
+            }
+
+        before = fixture_bytes(), snapshot(home)
+        options = (
+            {}
+            if payload is None
+            else {
+                "data": json.dumps(payload).encode(),
+                "headers": {
+                    "Origin": f"http://{server.authority}",
+                    "Content-Type": "application/json",
+                },
+            }
+        )
+        try:
+            response = opener.open(Request(server.url + route, **options), timeout=20)
+        except HTTPError as error:
+            response = error
+        with response:
+            raw = response.read()
+            assert response.status == expect, (route, response.status, raw)
+            assert response.headers["Cache-Control"] == "no-store"
+        # The injected worker is parked for running-state reads; it cannot race this snapshot.
+        if payload is None:
+            assert (fixture_bytes(), snapshot(home)) == before
+        records.append(
+            {
+                "route": route,
+                "method": "GET" if payload is None else "POST",
+                "status": expect,
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "read_preserved_bytes": payload is None,
+            }
+        )
+        return json.loads(raw) if json_result else raw
+
+    entered, release = Event(), Event()
+
+    def fail_qa(*args, **kwargs):
+        entered.set()
+        if not release.wait(20):
+            raise TimeoutError("Generated publication checkpoint was not released")
+        raise OSError("Generated late-stage interruption for reconnect qualification")
+
+    with serving() as server:
+        page = request(server, "", json_result=False)
+        controls = Controls()
+        controls.feed(page.decode("utf-8"))
+        assert controls.controls["refreshPublication"] == ("button", "button", ())
+        revision = request(server, "api/pairs?decision=all")["revision"]
+        idle = request(server, "api/publication")
+        assert idle["status"] == "idle"
+        payload = {
+            "mode": "groups",
+            "expected_revision": revision,
+            "captions_run": "",
+            "export": {
+                "validation_ratio": 0.25,
+                "seed": 47,
+                "split_strategy": "size",
+                "resolution": 512,
+                "repeats": 3,
+            },
+        }
+        assert request(
+            server, "api/publication", {**payload, "expected_revision": revision + 1}, expect=409
+        )["error"]
+        assert request(server, "api/publication") == idle
+        with patch("image_dataset_train.review_publication.create_qa", fail_qa):
+            try:
+                started = request(server, "api/publication", payload)
+                assert entered.wait(20), "Generated worker did not reach the QA checkpoint"
+                running = request(server, "api/publication")
+                assert running["status"] == "running" and set(running["outputs"]) == {"groups"}
+                assert running["attempt_id"] == started["attempt_id"]
+                assert request(server, "api/publication", payload, expect=409)["error"]
+                for _ in range(2):
+                    assert request(server, "api/publication") == running
+            finally:
+                release.set()
+                for session in server.review_sessions.values():
+                    session.publication.wait()
+        failed = request(server, "api/publication")
+        assert failed["status"] == "failed" and len(failed["attempts"]) == 1
+        saved_groups = snapshot(Path(failed["outputs"]["groups"]["path"]))
+
+    with serving() as server:
+        restored = request(server, "api/publication")
+        assert restored == failed
+        assert restored["settings"]["export"] == payload["export"]
+        assert restored["settings"]["captions_run"] is None
+        for _ in range(2):
+            assert request(server, "api/publication") == restored
+        request(server, "api/publication", payload)
+        for session in server.review_sessions.values():
+            session.publication.wait()
+        completed = request(server, "api/publication")
+        assert completed["status"] == "completed" and len(completed["attempts"]) == 2
+        assert completed["reused_stages"] == ["groups"]
+        assert completed["outputs"]["groups"] == failed["outputs"]["groups"]
+        assert snapshot(Path(completed["outputs"]["groups"]["path"])) == saved_groups
+        assert request(server, "api/publication", payload)["attempt_id"] == completed["attempt_id"]
+        assert request(server, "api/publication") == completed
+        qa_url = completed["outputs"]["qa"]["url"]
+        assert request(server, qa_url.removeprefix(urlsplit(server.url).path), json_result=False)
+        assert request(server, "api/assessment")["summary"]["human_accepted"] is False
+
+    assert all(snapshot(Path(path)) == before for path, before in protected.items())
+    assert all(digest(config.reviews / path) == value for path, value in original_reviews.items())
+    assert snapshot(home) == home_before
+    receipt = {
+        "status": "passed",
+        "fixture": str(fixture),
+        "config": str(config_path),
+        "report": str(report),
+        "job_path": completed["job_path"],
+        "attempt_id": completed["attempt_id"],
+        "attempt_count": 2,
+        "http_requests": len(records),
+        "http_records": records,
+        "refresh_control_outside_disabled_mutation_fieldset": True,
+        "get_reconnect_preserves_bytes_and_attempt_count": True,
+        "saved_settings_and_failed_attempt_restored": True,
+        "revision_and_running_conflicts_preserved": True,
+        "explicit_retry_reuses_verified_groups": True,
+        "identical_completed_submission_reuses_attempt": True,
+        "completed_output_link_reachable": True,
+        "source_report_review_evidence_preserved": True,
+        "byte_snapshot_exclusion": "Only the active publication synchronization lock file",
+        "browser_rendered": False,
+        "human_acceptance": False,
+        "limits": ["Generated installed HTTP/resource checks; browser request races are separate."],
     }
     save(fixture / "qualification.json", receipt)
     return receipt

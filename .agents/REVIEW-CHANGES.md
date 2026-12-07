@@ -67,5 +67,5 @@ The comparison reads metadata only and works with source images offline when the
 retained evidence is intact. It creates no directories, locks, reports or repair
 logs. The existing whole-document history storage and replay cost are unchanged.
 
-See [review history](REVIEW-HISTORY.md), [bulk review](BULK-REVIEW.md),
+See [review history](REVIEW-HISTORY.md), [bulk review](../.agents/BULK-REVIEW.md),
 [publication](PUBLICATION.md) and [preparation](PREPARATION.md).

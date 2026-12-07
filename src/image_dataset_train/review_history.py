@@ -10,8 +10,8 @@ from pathlib import Path
 
 from filelock import FileLock, Timeout
 
+from image_dataset_train.atomic_json import atomic_json
 from image_dataset_train.config import Config
-from image_dataset_train.diagnostics import atomic_json
 from image_dataset_train.review_state import (
     _absolute as _absolute,
 )
@@ -40,6 +40,7 @@ from image_dataset_train.reviews import (
     _groups,
     _identity,
     _image_key,
+    _relationship_conflict,
     _verify_source,
     load_context,
     pair_for_paths,
@@ -284,7 +285,7 @@ def restore_review(
                 updated[kind][key] = copy.deepcopy(target)
             _, conflicts = _groups(context, updated)
             if conflicts:
-                raise ValueError("Restoration conflicts with current related/distinct groups")
+                raise _relationship_conflict(context, updated, kind, key, target, conflicts)
             if guard is not None:
                 guard()
             # Defend against changes not made through the cooperative review lock too.

@@ -20,8 +20,8 @@ def test_inventory_measurement_starts_before_scan_and_labels_reused_inventory(
     original_scan = runs.scan
     records = []
 
-    def measured_scan(*args):
-        records.extend(original_scan(*args))
+    def measured_scan(*args, **kwargs):
+        records.extend(original_scan(*args, **kwargs))
         clock["now"] += 7.5
         return records
 

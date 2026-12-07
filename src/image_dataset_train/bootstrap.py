@@ -32,6 +32,51 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def dataset_main(argv: Sequence[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments and arguments[0] == "split-preview":
+        try:
+            from image_dataset_train.split_candidates_cli import main as split_main
+
+            return split_main(arguments[1:])
+        except KeyboardInterrupt:
+            if "--json" in arguments:
+                print(json.dumps({"status": "cancelled", "read_only": True}))
+            else:
+                print("Split preview cancelled; existing evidence is kept.", file=sys.stderr)
+            return 130
+        except Exception as exc:
+            result = {
+                "status": "failed",
+                "read_only": True,
+                "error": {"type": type(exc).__name__, "message": str(exc)},
+            }
+            print(
+                json.dumps(result, ensure_ascii=False)
+                if "--json" in arguments
+                else f"Split preview unavailable: {exc}",
+                file=sys.stdout if "--json" in arguments else sys.stderr,
+            )
+            return 2
+    if arguments and arguments[0] == "storage":
+        try:
+            from image_dataset_train.storage_inventory_cli import main as storage_main
+
+            return storage_main(arguments[1:])
+        except KeyboardInterrupt:
+            print("Storage inspection cancelled; evidence is unchanged.", file=sys.stderr)
+            return 130
+        except Exception as exc:
+            result = {
+                "status": "failed",
+                "read_only": True,
+                "error": {"type": type(exc).__name__, "message": str(exc)},
+            }
+            print(
+                json.dumps(result, ensure_ascii=False)
+                if "--json" in arguments
+                else f"Storage inspection unavailable: {exc}",
+                file=sys.stderr if "--json" not in arguments else sys.stdout,
+            )
+            return 2
     # Receipt navigation remains available when UI/native dependencies cannot load.
     if arguments and arguments[0] == "recovery":
         try:

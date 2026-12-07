@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 
+from image_dataset_train.atomic_json import json_error_message
+from image_dataset_train.commands import command_value, native_command
 from image_dataset_train.config import load_config
 from image_dataset_train.diagnostics import EventLog, app_home, diagnose
 from image_dataset_train.model_bundle import MODELS
@@ -22,6 +25,98 @@ from image_dataset_train.preparation import (
 )
 
 COMMANDS = frozenset({"prepare", "resume", "status"})
+
+
+class _ProgressDisplay:
+    """Keep live observations readable without mixing them into result JSON."""
+
+    def __init__(self):
+        self.pending = {}
+        self.printed = {}
+        self.last_print = {}
+
+    @staticmethod
+    def _label(stage):
+        return {"qa": "QA", "review_qa": "Review QA"}.get(
+            stage, stage.replace("_", " ").capitalize()
+        )
+
+    @staticmethod
+    def _write(message):
+        text = "".join(
+            f"\\x{ord(char):02x}" if ord(char) < 32 or 127 <= ord(char) < 160 else char
+            for char in message
+        )
+        print(text, file=sys.stderr, flush=True)
+
+    def _measurement(self, key):
+        event = self.pending[key]
+        identity = event["completed"], event["total"]
+        if self.printed.get(key) == identity:
+            return
+        amount = f"{event['completed']:,}"
+        if event["total"] is None:
+            amount += " (total unknown)"
+        else:
+            amount += f"/{event['total']:,}"
+        metric = {
+            "inspected_files": "inspected",
+            "inspected_images": "inspected",
+            "hashed_images": "hashed",
+            "proposed_pairs": "produced",
+            "verified_images": "verified",
+            "cached_contents": "loaded cached scores for",
+            "inferred_contents": "inferred scores for",
+            "duplicate_occurrences": "reused duplicate scores for",
+            "written_pairs": "written",
+            "written_payload_bytes": "written image/caption payload",
+        }.get(event["metric"], event["metric"].replace("_", " "))
+        unit = {"unique_contents": "unique image contents"}.get(
+            event["unit"], event["unit"].replace("_", " ")
+        )
+        self._write(f"{self._label(event['stage'])}: {metric}: {amount} {unit}")
+        self.printed[key] = identity
+        self.last_print[key] = time.monotonic()
+
+    def __call__(self, event):
+        context = event["invocation_id"], event["stage"], event["attempt"]
+        kind, scope = event["event"], event["scope"]
+        if kind == "message":
+            self._write(event["message"])
+            return
+        if scope == "work":
+            key = (*context, event["metric"])
+            self.pending[key] = dict(event)
+            previous = self.printed.get(key)
+            first_change = previous is not None and previous[0] == 0 and event["completed"] > 0
+            if (
+                kind != "progress"
+                or previous is None
+                or first_change
+                or time.monotonic() - self.last_print.get(key, 0) >= 0.25
+            ):
+                self._measurement(key)
+            return
+        if kind != "started":
+            for key in self.pending:
+                if key[:3] == context or scope == "preparation":
+                    self._measurement(key)
+        label = "Preparation" if scope == "preparation" else self._label(event["stage"])
+        if kind == "started":
+            detail = (
+                "checking saved output"
+                if event["disposition"] in {"reused", "recovered"}
+                else "starting; work is indeterminate until measured"
+            )
+        elif kind == "completed" and scope == "stage":
+            detail = {
+                "executed": "completed and checkpoint verified",
+                "reused": "reused verified output; no new processing",
+                "recovered": "recovered verified output; no repeated processing",
+            }[event["disposition"]]
+        else:
+            detail = kind.replace("_", " ")
+        self._write(f"{label}: {detail}")
 
 
 def register_commands(commands) -> None:
@@ -73,7 +168,7 @@ def register_commands(commands) -> None:
 
 
 def _command(*args) -> str:
-    return "& " + " ".join("'" + str(arg).replace("'", "''") + "'" for arg in args)
+    return command_value(args)["powershell"]
 
 
 def _path_text(path: Path) -> str:
@@ -83,7 +178,9 @@ def _path_text(path: Path) -> str:
         return str(path)
 
 
-def _prepare_argv(args, workspace: Path | None, *, new: bool = False) -> list[str]:
+def _prepare_argv(
+    args, workspace: Path | None, *, new: bool = False, dryrun: bool | None = None
+) -> list[str]:
     argv = ["dataset", "prepare", _path_text(args.source)]
     if workspace is not None:
         argv.extend(("--workspace", _path_text(workspace)))
@@ -107,11 +204,30 @@ def _prepare_argv(args, workspace: Path | None, *, new: bool = False) -> list[st
                 )
             )
     for name in ("offline", "dryrun", "json"):
-        if getattr(args, name, False) and not (new and name == "dryrun"):
+        enabled = dryrun if name == "dryrun" and dryrun is not None else getattr(args, name, False)
+        if enabled and not (new and name == "dryrun"):
             argv.append("--" + name)
     if new or args.new:
         argv.append("--new")
     return argv
+
+
+def _preview_commands(args, workspace: Path, result: dict) -> dict:
+    from image_dataset_train.review_selection import command
+
+    execute = _prepare_argv(args, workspace, dryrun=False)
+    commands = [
+        command("Repeat this preview", _prepare_argv(args, workspace, dryrun=True)),
+        command("Run this preparation", execute),
+    ]
+    readiness = result["readiness"]
+    if readiness["model"]["status"] == "unavailable_offline" and readiness["workspace"][
+        "status"
+    ] in {"new", "new_job_requested"}:
+        online = execute.copy()
+        online.remove("--offline")
+        commands.append(command("Run online preparation, allowing the model download", online))
+    return {"status": "available", "reason": None, "items": commands}
 
 
 def _next_commands(
@@ -125,7 +241,8 @@ def _next_commands(
             values.extend(("--job", saved["job_id"]))
         if args.json and values[1] not in {"review-ui", "fetch-model"} and "--json" not in values:
             values.append("--json")
-        commands.append({"label": label, "argv": values, "command": _command(*values)})
+        value = command_value(values, label=label)
+        commands.append({**value, "command": value["powershell"]})
 
     location = saved["workspace"] if saved else _path_text(workspace) if workspace else None
     if action == "correct_arguments":
@@ -242,13 +359,61 @@ def _render(result: dict) -> None:
             print(f"Error log unavailable: {result['log_unavailable']['message']}")
         _render_registration(result)
         for next_command in result["next_commands"]:
-            print(f"{next_command['label']}: {next_command['command']}")
+            print(f"{next_command['label']}: {native_command(next_command)}")
         return
     if result.get("dry_run"):
         summary = result["intake"]
-        print(f"Preview: {result['source']}")
+        readiness = result["readiness"]
+        status = {
+            "no_known_blocker": "No known blockers in inspected prerequisites",
+            "action_needed": "Action needed",
+            "unknown": "Some prerequisites could not be inspected",
+        }[readiness["status"]]
+        print(f"Readiness: {status}")
+        print(f"Source: {result['source']}")
         print(f"{summary['files_seen']} files; {summary['images_seen']} images")
         print("Intake: " + json.dumps(summary["decisions"]))
+        counts = readiness["captions"]["counts"]
+        print(
+            f"Captions: {counts['valid_sidecar'] + counts['valid_override']} usable; "
+            f"{counts['generation_required']} need generation; "
+            f"{counts['anticipated_policy_exclusions']} anticipated exclusions; "
+            f"{counts['saved_include_blockers']} blocked saved inclusions"
+        )
+        print("Model artifacts: " + readiness["model"]["status"].replace("_", " "))
+        storage = readiness["storage"]
+        source_size = storage["source_images"]
+        print(
+            f"Source image bytes: {source_size['bytes']:,} measured"
+            + (
+                f"; {source_size['files_unknown']} unmeasured files"
+                if not source_size["complete"]
+                else ""
+            )
+        )
+        model_size = storage["local_model"]
+        if model_size["status"] == "measured":
+            print(f"Local model bytes: {model_size['bytes']:,} measured")
+        elif model_size["status"] != "not_required":
+            print("Local model bytes: unknown")
+        for volume in storage["volumes"]:
+            free = (
+                f"{volume['free_bytes']:,} bytes" if volume["free_bytes"] is not None else "unknown"
+            )
+            print(f"Free space for {', '.join(volume['roles'])}: {free}")
+        for item in readiness["findings"][:8]:
+            context = item.get("source_path") or item.get("path")
+            print(f"{item['severity']}: " + (f"{context}: " if context else "") + item["message"])
+        if len(readiness["findings"]) > 8:
+            print(
+                f"{len(readiness['findings']) - 8} additional findings; use --json for all details."
+            )
+        for item in readiness["commands"]["items"]:
+            print(f"{item['label']}: {native_command(item)}")
+        print(
+            "Required space remains unknown; execution rechecks prerequisites. "
+            "Human acceptance is separate."
+        )
         print("No files changed, model downloaded or tags generated.")
         return
     print(f"Preparation: {result['status']}")
@@ -274,7 +439,7 @@ def _render(result: dict) -> None:
         print("Preparation decisions are attributed; human quality acceptance is separate.")
     _render_registration(result)
     for next_command in result["next_commands"]:
-        print(f"{next_command['label']}: {next_command['command']}")
+        print(f"{next_command['label']}: {native_command(next_command)}")
 
 
 def _render_stages(result: dict) -> None:
@@ -434,7 +599,7 @@ def _failure(args, workspace, error, *, readonly: bool, executing: bool) -> int:
         "error": {
             "type": type(error).__name__,
             "code": diagnosis.code,
-            "message": str(error) or "Cancelled by the caller",
+            "message": json_error_message(error) or "Cancelled by the caller",
             "log": str(log) if log else None,
         },
         "saved_job": saved,
@@ -461,8 +626,12 @@ def _failure(args, workspace, error, *, readonly: bool, executing: bool) -> int:
 
 
 def run_command(args) -> int:
-    def progress(message):
-        print(message, file=sys.stderr, flush=True)
+    display_progress = _ProgressDisplay()
+
+    def progress(_message):
+        # The structured stream includes counters and meaningful runtime notices.
+        # Other API callers retain the original string callback contract.
+        pass
 
     workspace = args.workspace
     readonly = args.command == "status" or args.command == "prepare" and args.dryrun
@@ -515,7 +684,16 @@ def run_command(args) -> int:
                 export=replace(config.export, **export_changes),
             )
             if args.dryrun:
-                result = preview_preparation(config, captions=args.captions)
+                result = preview_preparation(
+                    config,
+                    captions=args.captions,
+                    workspace=workspace,
+                    offline=args.offline,
+                    max_distance=args.max_distance,
+                    sample_size=args.sample_size,
+                    new=args.new,
+                )
+                result["readiness"]["commands"] = _preview_commands(args, workspace, result)
             else:
                 executing = True
                 result = prepare_directory(
@@ -527,6 +705,7 @@ def run_command(args) -> int:
                     sample_size=args.sample_size,
                     new=args.new,
                     progress=progress,
+                    on_progress=display_progress,
                 )
         elif args.command == "resume":
             executing = True
@@ -536,6 +715,7 @@ def run_command(args) -> int:
                 expected_job_id=args.job,
                 expected_source=registered_source,
                 progress=progress,
+                on_progress=display_progress,
             )
         else:
             result = inspect_preparation(

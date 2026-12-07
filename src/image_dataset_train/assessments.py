@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 from filelock import FileLock, Timeout
 
 from image_dataset_train.annotations import annotation_name
-from image_dataset_train.diagnostics import atomic_json
+from image_dataset_train.atomic_json import atomic_json
 from image_dataset_train.inventory import file_sha256
 from image_dataset_train.qa import read_qa
 from image_dataset_train.reviews import ReviewConflict, _separate

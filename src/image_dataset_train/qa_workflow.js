@@ -3,8 +3,12 @@ if (data.session) {
   let pairResult = null, currentPair = null, pairRevision = null, pairOffset = 0;
   let pairRequest = 0, pairLoading = false, pairSaving = false, publicationRevision = null, publicationTimer = null;
   let evaluatingPairs = false, evaluationRevision = null;
-  let publicationSettingsLoaded = false;
+  let publicationSettingsLoaded = false, publicationSettingsDirty = false;
+  let publicationRequest = 0, publicationLoading = false, publicationStarting = false, publicationJob = null;
+  let publicationCopies = [];
   let pairBrowsingLoaded = false, pendingPairResume = null;
+  let pairConflict = null;
+  const pairInspection = createPairInspection(pair => currentPair === pair);
   browsingPreferences.onPairRestore(pair => { pairBrowsingLoaded = false; pendingPairResume = pair; });
   ["pairs", "publish", "training"].forEach(name => $(name + "Tab").hidden = false);
   data.entries.forEach(entry => {
@@ -27,29 +31,146 @@ if (data.session) {
   }
   ["images", "pairs", "publish", "training"].forEach(name => $(name + "Tab").onclick = () => switchPane(name));
 
+  function validPairTarget() {
+    return currentPair && typeof currentPair.pair_id === "string" && currentPair.pair_id &&
+      Number.isInteger(pairRevision) && pairRevision >= 0 &&
+      typeof currentPair.left_source_path === "string" && currentPair.left_source_path &&
+      typeof currentPair.right_source_path === "string" && currentPair.right_source_path &&
+      currentPair.left_source_path !== currentPair.right_source_path;
+  }
+  function pairIndex() {
+    return pairResult?.pairs.findIndex(pair => pair.pair_id === currentPair?.pair_id) ?? -1;
+  }
+  function pairCanSave() {
+    return validPairTarget() && !pairLoading && !pairSaving && !evaluatingPairs &&
+      ["unreviewed", "related", "distinct"].includes($("pairDecision").value) &&
+      ["", "calibration", "held_out"].includes($("pairEvaluationSet").value) &&
+      $("pairReason").value.trim().length > 0;
+  }
+  function pairCanNavigate() {
+    return !workflowDirty && !pairLoading && !pairSaving && !evaluatingPairs;
+  }
   function pairLocks() {
     workflowBusy = pairLoading || pairSaving || evaluatingPairs;
     lockNavigation();
-    const locked = workflowDirty || workflowBusy;
+    const locked = !pairCanNavigate(), index = pairIndex();
     ["pairFilter", "refreshPairs", "comparePair", "manualLeft", "manualRight", "evaluatePairs"].forEach(id => $(id).disabled = locked);
     document.querySelectorAll("#pairEvaluationErrors button").forEach(button => button.disabled = locked);
     $("pairPrev").disabled = locked || pairOffset === 0;
     $("pairNext").disabled = locked || pairResult?.pair_next_offset == null;
+    $("pairPreviousItem").disabled = locked || !validPairTarget() || index < 0 || (index === 0 && pairOffset === 0);
+    $("pairNextItem").disabled = locked || !validPairTarget() || index < 0 || (index === pairResult.pairs.length - 1 && pairResult.pair_next_offset == null);
     document.querySelectorAll("#pairQueue button").forEach(button => button.disabled = locked);
-    $("pairFields").disabled = $("savePair").disabled = pairLoading || pairSaving || !currentPair;
-    $("reloadPair").disabled = pairLoading || pairSaving || !currentPair;
+    $("pairFields").disabled = workflowBusy || !validPairTarget();
+    $("savePair").disabled = !pairCanSave();
+    $("saveNextPair").disabled = !pairCanSave() || index < 0;
+    $("reloadPair").disabled = workflowBusy || !validPairTarget();
     text("reloadPair", workflowDirty ? "Discard pair edits and reload" : "Reload this pair");
     ["showAllPairs", "openManualPair", "pairSnapshot"].forEach(id => $(id).disabled = locked);
+    $("pairConflictKeep").disabled = workflowBusy || !validPairTarget();
+    document.querySelectorAll("#pairConflictActions button").forEach(button => button.disabled = workflowBusy || !validPairTarget());
   }
-  function loadPairPreview(side, retry = false) {
-    const pair = currentPair;
-    if (!pair) return;
-    loadReviewMedia(side + "PairImage", side + "PairUnavailable", "retry" + (side === "left" ? "Left" : "Right") + "PairImage",
-      pair[side + "_image"], () => currentPair === pair, side + " comparison image", retry);
+  function focusPair(id) {
+    if (!$("pairsPane").hidden) $(id).focus();
   }
-  ["left", "right"].forEach(side => $("retry" + (side === "left" ? "Left" : "Right") + "PairImage").onclick = () => loadPairPreview(side, true));
+  function clearPairConflict() {
+    pairConflict = null; $("pairConflict").hidden = true;
+    ["pairConflictDistinct", "pairConflictPath", "pairConflictActions"].forEach(id => $(id).replaceChildren());
+  }
+  function sameConflictNode(left, right) {
+    return left.source_path === right.source_path && left.sha256 === right.sha256;
+  }
+  function sameConflictPair(left, right) {
+    return left.pair_id === right.pair_id && left.decision === right.decision &&
+      ((sameConflictNode(left.left, right.left) && sameConflictNode(left.right, right.right)) ||
+       (sameConflictNode(left.left, right.right) && sameConflictNode(left.right, right.left)));
+  }
+  function validPairConflict(value, pair, revision, payload) {
+    const hash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+    const node = value => value && typeof value.source_path === "string" && value.source_path && hash(value.sha256);
+    const edge = value => value && node(value.left) && node(value.right) && value.left.source_path !== value.right.source_path;
+    const relationship = value => edge(value) && typeof value.pair_id === "string" && value.pair_id &&
+      ["saved", "attempted"].includes(value.origin) && ["related", "distinct"].includes(value.decision);
+    if (!value || value.schema_version !== 1 || value.review_revision !== revision ||
+        typeof value.source !== "string" || !value.source || !hash(value.inventory_manifest_sha256) ||
+        typeof value.similarity_run !== "string" || !value.similarity_run ||
+        value.attempted?.kind !== "pairs" || value.attempted.key !== pair.pair_id ||
+        !relationship(value.distinct_pair) || value.distinct_pair.decision !== "distinct" ||
+        !Array.isArray(value.path) || !value.path.length || !Array.isArray(value.editable_pairs)) return false;
+    const record = value.attempted.record;
+    // Pair records use Python str.strip: Unicode whitespace plus the four
+    // information separators, while a byte-order mark is preserved.
+    const reason = payload.reason.replace(/^[\p{White_Space}\u001c-\u001f]+|[\p{White_Space}\u001c-\u001f]+$/gu, "");
+    if (!record || record.decision !== payload.decision || record.reason !== reason ||
+        (record.evaluation_set === undefined ? "" : record.evaluation_set) !== payload.evaluation_set ||
+        !["left", "right"].every(side => record[side + "_source_path"] === pair[side + "_source_path"] &&
+          hash(record[side + "_sha256"]) && record[side + "_sha256"] === pair[side + "_sha256"])) return false;
+    let previous = value.distinct_pair.left;
+    for (const step of value.path) {
+      if (!edge(step) || !sameConflictNode(previous, step.left)) return false;
+      if (step.kind === "exact") {
+        if (step.origin !== "inventory" || step.left.sha256 !== step.right.sha256) return false;
+      } else if (step.kind !== "related" || !relationship(step) || step.decision !== "related") return false;
+      previous = step.right;
+    }
+    if (!sameConflictNode(previous, value.distinct_pair.right)) return false;
+    const relationships = [value.distinct_pair, ...value.path.filter(step => step.kind === "related")];
+    const attempted = {pair_id:pair.pair_id, decision:record.decision,
+      left:{source_path:pair.left_source_path, sha256:pair.left_sha256},
+      right:{source_path:pair.right_source_path, sha256:pair.right_sha256}};
+    if (relationships.some(edge => edge.origin === "attempted" && !sameConflictPair(edge, attempted))) return false;
+    const saved = relationships.filter(edge => edge.origin === "saved");
+    if (saved.some(edge => edge.pair_id === pair.pair_id)) return false;
+    return value.editable_pairs.every(edge => relationship(edge) && edge.origin === "saved" &&
+      saved.some(item => sameConflictPair(item, edge))) &&
+      saved.every(edge => value.editable_pairs.some(item => sameConflictPair(item, edge)));
+  }
+  function conflictEdgeContent(edge, exact = false) {
+    const container = document.createElement("div"), heading = document.createElement("strong");
+    const attribution = edge.origin === "attempted" ? "Your attempted judgment (not saved)" : "Saved judgment";
+    heading.textContent = exact ? "Identical bytes · inventory identity" : attribution + " · " + edge.decision;
+    const names = document.createElement("p");
+    names.textContent = edge.left.source_path + " ↔ " + edge.right.source_path;
+    const details = document.createElement("details"), summary = document.createElement("summary"), identities = document.createElement("pre");
+    summary.textContent = "Content identities"; identities.setAttribute("tabindex", "0");
+    identities.textContent = edge.left.source_path + "\nSHA-256: " + edge.left.sha256 + "\n\n" +
+      edge.right.source_path + "\nSHA-256: " + edge.right.sha256 + (edge.pair_id ? "\n\nPair: " + edge.pair_id : "");
+    details.append(summary, identities); container.append(heading, names, details); return container;
+  }
+  function renderPairConflict(value, pair, revision, payload) {
+    clearPairConflict();
+    if (!validPairConflict(value, pair, revision, payload)) return false;
+    pairConflict = value; $("pairConflict").hidden = false;
+    text("pairConflictContext", "Rejected at saved review revision " + revision + ". Your draft is unchanged.");
+    $("pairConflictDistinct").append(conflictEdgeContent(value.distinct_pair));
+    value.path.forEach(edge => {
+      const item = document.createElement("li"); item.append(conflictEdgeContent(edge, edge.kind === "exact"));
+      $("pairConflictPath").append(item);
+    });
+    text("pairConflictIdentity", "Source: " + value.source + "\nInventory SHA-256: " + value.inventory_manifest_sha256 +
+      "\nSimilarity run: " + value.similarity_run + "\nReview revision: " + revision);
+    const saved = new Map(value.editable_pairs.map(edge => [edge.pair_id, edge]));
+    text("pairConflictGuidance", saved.size ?
+      "Inspect a saved relationship before deciding whether to change it. Opening one below discards only the current unsaved pair edits after it loads. No judgment is changed automatically." :
+      "There is no saved relationship on this path to edit. Exact-byte aliases cannot be separated by changing a relationship judgment.");
+    saved.forEach(edge => {
+      const button = document.createElement("button"); button.type = "button";
+      button.textContent = "Discard pair edits and inspect saved " + edge.decision + ": " + edge.left.source_path + " ↔ " + edge.right.source_path;
+      button.onclick = () => {
+        if (pairConflict !== value || workflowBusy || !validPairTarget()) return;
+        return compare(edge.left.source_path, edge.right.source_path, true, true, {edge, revision});
+      };
+      $("pairConflictActions").append(button);
+    });
+    pairLocks(); return true;
+  }
+  $("pairConflictKeep").onclick = () => {
+    if (pairConflict && !workflowBusy && validPairTarget()) focusPair("pairReason");
+  };
   function clearPairTarget() {
+    clearPairConflict();
     currentPair = null; pairRevision = null; pairResult = null; pairOffset = 0;
+    pairInspection.clear();
     $("pairQueue").replaceChildren(); $("pairDetail").hidden = true;
     text("pairProgress", "");
     ["showAllPairs", "openManualPair", "pairSnapshot"].forEach(id => $(id).hidden = true);
@@ -68,15 +189,17 @@ if (data.session) {
     }
   }
   function showPair(pair, revision, remember = true) {
+    clearPairConflict();
     currentPair = pair; pairRevision = revision;
     workflowDirty = false;
     $("pairDetail").hidden = !pair;
+    pairInspection.show(pair);
     if (pair) {
       ["left", "right"].forEach(side => {
         text(side + "PairName", pair[side + "_source_path"]);
-        loadPairPreview(side);
       });
-      text("pairInfo", "Review revision " + revision + (pair.hamming_distance == null ? " · manual comparison" : " · pHash distance " + pair.hamming_distance));
+      text("pairInfo", pair.left_source_path + " ↔ " + pair.right_source_path + " · Review revision " + revision +
+        (pair.hamming_distance == null ? " · manual comparison" : " · pHash distance " + pair.hamming_distance));
       $("pairDecision").value = pair.decision;
       $("pairEvaluationSet").value = pair.evaluation_set || "";
       $("pairReason").value = pair.reason || "";
@@ -86,22 +209,23 @@ if (data.session) {
       offset: pairOffset, pair_id: pair?.pair_id || null});
     pairLocks();
   }
-  async function loadPairs(preferred, restoring = false) {
-    if (pairLoading || pairSaving || workflowDirty) return;
+  async function loadPairs(preferred, restoring = false, options = {}) {
+    if (!pairCanNavigate()) return {ok:false};
     if (pendingPairResume) {
       $("pairFilter").value = pendingPairResume.decision; pairOffset = pendingPairResume.offset;
       preferred = pendingPairResume.pair_id; pendingPairResume = null; restoring = true;
     }
     const requested = {decision: $("pairFilter").value, offset: pairOffset, pair_id: preferred || null};
     const ticket = ++pairRequest;
-    pairLoading = true; $("pairFields").disabled = true; pairLocks();
+    let focus = "pairMessage";
+    pairLoading = true; pairLocks();
     try {
-      const result = await api("api/pairs?decision=" + $("pairFilter").value + "&offset=" + pairOffset);
-      if (ticket !== pairRequest) return;
-      if (pairOffset && !result.pairs.length) {
+      const result = await api("api/pairs?decision=" + requested.decision + "&offset=" + pairOffset);
+      if (ticket !== pairRequest) return {ok:false};
+      if (pairOffset && !result.pairs.length && result.pair_total <= pairOffset) {
         pairOffset = Math.max(0, Math.floor((result.pair_total - 1) / 20) * 20);
         pairLoading = false;
-        return loadPairs(preferred, restoring);
+        return loadPairs(preferred, restoring, options);
       }
       pairResult = result;
       if (evaluationRevision !== null && result.revision !== evaluationRevision) {
@@ -114,80 +238,185 @@ if (data.session) {
         button.className = "item"; button.dataset.pair = pair.pair_id;
         button.textContent = pair.left_source_path + " ↔ " + pair.right_source_path;
         const small = document.createElement("small"); small.textContent = pair.decision;
-        button.append(small); button.onclick = () => { pendingPairResume = null; showPair(pair, result.revision); };
+        button.append(small); button.onclick = () => {
+          if (!pairCanNavigate()) return;
+          pendingPairResume = null; status("pairMessage", ""); showPair(pair, result.revision); focusPair("pairInfo");
+        };
         $("pairQueue").append(button);
       });
       emptyPairQueue(result);
+      const changed = options.expectedRevision !== undefined && result.revision !== options.expectedRevision;
       const selected = result.pairs.find(pair => pair.pair_id === preferred);
       const missingResume = restoring && preferred && !selected;
-      showPair(selected || result.pairs[0], result.revision, !missingResume);
+      const target = changed ? null : selected || (options.exact ? null : result.pairs[options.last ? result.pairs.length - 1 : 0]);
+      showPair(target, result.revision, !missingResume);
+      if (target) focus = "pairInfo";
       if (missingResume) {
         pendingPairResume = browsingPreferences.pair();
         status("pairMessage", "The saved pair is no longer on this page. The current queue is shown; choose a pair or navigate to save a new position. " + $("pairMessage").textContent);
+        focus = "pairMessage";
       }
+      return {ok:true, selected:target, changed};
     } catch (error) {
-      if (ticket !== pairRequest) return;
+      if (ticket !== pairRequest) return {ok:false};
       pendingPairResume = requested;
       clearPairTarget(); $("pairSnapshot").hidden = false;
       status("pairMessage", "Pair queue unavailable: " + error.message + " Restore access, then reload the pair queue.", true);
-    }
-    finally {
-      if (ticket === pairRequest) { pairLoading = false; pairLocks(); }
+      return {ok:false};
+    } finally {
+      if (ticket === pairRequest) {
+        pairLoading = false; pairLocks();
+        if (options.focus !== false) focusPair(focus);
+      }
     }
   }
-  async function compare(left, right, discard = false) {
-    if (pairLoading || pairSaving || (workflowDirty && !discard)) return;
+  async function compare(left, right, discard = false, focus = true, conflictInspection = null) {
+    if (pairLoading || pairSaving || evaluatingPairs || (workflowDirty && !discard)) return {ok:false};
     const reloading = discard && currentPair !== null;
     $("manualLeft").value = left; $("manualRight").value = right;
     const ticket = ++pairRequest;
-    pairLoading = true; $("pairFields").disabled = true; pairLocks();
+    let target = "pairMessage";
+    pairLoading = true; pairLocks();
     try {
       const result = await api("api/compare?" + new URLSearchParams({left, right}));
-      if (ticket === pairRequest) {
-        clearPairTarget(); status("pairMessage", ""); text("pairProgress", "Selected comparison");
-        showPair(result.pair, result.revision);
+      if (ticket !== pairRequest) return {ok:false};
+      if (conflictInspection) {
+        const {edge, revision} = conflictInspection;
+        if (!Number.isInteger(result.revision) || result.revision < revision ||
+            result.pair?.pair_id !== edge.pair_id ||
+            !["left", "right"].every(side => result.pair[side + "_source_path"] === edge[side].source_path &&
+              result.pair[side + "_sha256"] === edge[side].sha256)) {
+          throw new Error("The comparison identity no longer matches the conflict. Your draft is preserved; reload the original pair before continuing.");
+        }
       }
+      clearPairTarget(); status("pairMessage", ""); text("pairProgress", "Selected comparison");
+      showPair(result.pair, result.revision); target = "pairInfo";
+      if (conflictInspection) status("pairMessage", "Opened saved relationship · current review revision " + result.revision +
+        (result.revision !== conflictInspection.revision ? ". The conflict described revision " + conflictInspection.revision + "." : ".") +
+        " Review this relationship before changing any judgment.");
+      return {ok:true};
     } catch (error) {
-      if (ticket !== pairRequest) return;
+      if (ticket !== pairRequest) return {ok:false};
       if (reloading) {
-        status("pairMessage", "Pair reload unavailable: " + error.message + " Your edits and saved revision are preserved. Restore access, then reload this pair.", true);
+        status("pairMessage", conflictInspection ?
+          "Relationship inspection unavailable: " + error.message + " Your current pair edits and conflict explanation are preserved." :
+          "Pair reload unavailable: " + error.message + " Your edits and saved revision are preserved. Restore access, then reload this pair.", true);
       } else {
         clearPairTarget(); $("openManualPair").hidden = false;
         status("pairMessage", "Comparison unavailable: " + error.message + " Check the recorded paths and source access, then compare again.", true);
       }
-    } finally { if (ticket === pairRequest) { pairLoading = false; pairLocks(); } }
+      return {ok:false};
+    } finally {
+      if (ticket === pairRequest) { pairLoading = false; pairLocks(); if (focus) focusPair(target); }
+    }
   }
-  $("pairFilter").onchange = () => { pendingPairResume = null; pairOffset = 0; loadPairs(); };
+  async function movePair(direction) {
+    if (!pairCanNavigate() || !validPairTarget()) return;
+    const index = pairIndex();
+    if (index < 0) return;
+    const next = pairResult.pairs[index + direction];
+    pendingPairResume = null;
+    if (next) { status("pairMessage", ""); showPair(next, pairResult.revision); focusPair("pairInfo"); }
+    else if ((direction > 0 && pairResult.pair_next_offset != null) || (direction < 0 && pairOffset > 0)) {
+      const revision = pairRevision;
+      pairOffset = direction > 0 ? pairResult.pair_next_offset : Math.max(0, pairOffset - 20);
+      const outcome = await loadPairs(undefined, false, {last:direction < 0, expectedRevision:revision});
+      if (outcome.changed) {
+        status("pairMessage", "The pair queue changed; choose a pair to continue. No automatic advance was made.", true);
+        focusPair("pairMessage");
+      }
+    }
+  }
+  $("pairFilter").onchange = () => { if (!pairCanNavigate()) return; pendingPairResume = null; pairOffset = 0; return loadPairs(); };
   $("refreshPairs").onclick = () => loadPairs(currentPair?.pair_id);
-  $("pairPrev").onclick = () => { pendingPairResume = null; pairOffset = Math.max(0, pairOffset - 20); loadPairs(); };
-  $("pairNext").onclick = () => { pendingPairResume = null; pairOffset = pairResult.pair_next_offset; loadPairs(); };
+  $("pairPrev").onclick = () => { if (!pairCanNavigate() || !pairOffset) return; pendingPairResume = null; pairOffset = Math.max(0, pairOffset - 20); return loadPairs(); };
+  $("pairNext").onclick = () => { if (!pairCanNavigate() || pairResult?.pair_next_offset == null) return; pendingPairResume = null; pairOffset = pairResult.pair_next_offset; return loadPairs(); };
+  $("pairPreviousItem").onclick = () => movePair(-1);
+  $("pairNextItem").onclick = () => movePair(1);
   $("comparePair").onclick = () => compare($("manualLeft").value, $("manualRight").value);
   $("reloadPair").onclick = () => currentPair && compare(currentPair.left_source_path, currentPair.right_source_path, true);
-  $("showAllPairs").onclick = () => { pendingPairResume = null; $("pairFilter").value = "all"; pairOffset = 0; loadPairs(); };
-  $("openManualPair").onclick = () => { $("manualPair").open = true; $("manualLeft").focus(); };
-  $("pairSnapshot").onclick = () => switchPane("content");
-  $("pairForm").oninput = () => { workflowDirty = true; pairLocks(); };
-  $("pairForm").onsubmit = async event => {
-    event.preventDefault();
-    if (!currentPair || pairLoading || pairSaving) return;
-    const pair = currentPair, ticket = ++pairRequest;
+  $("showAllPairs").onclick = () => { if (!pairCanNavigate()) return; pendingPairResume = null; $("pairFilter").value = "all"; pairOffset = 0; return loadPairs(); };
+  $("openManualPair").onclick = () => { if (!pairCanNavigate()) return; $("manualPair").open = true; $("manualLeft").focus(); };
+  $("pairSnapshot").onclick = () => { if (pairCanNavigate()) switchPane("content"); };
+  $("pairForm").oninput = () => { if (validPairTarget() && !workflowBusy) { clearPairConflict(); workflowDirty = true; pairLocks(); } };
+
+  async function savePair(advance = false) {
+    if (!pairCanSave() || (advance && pairIndex() < 0)) return;
+    clearPairConflict();
+    const pair = currentPair, revision = pairRevision, index = pairIndex();
+    const filter = $("pairFilter").value, originalOffset = pairOffset;
+    const payload = {left:pair.left_source_path, right:pair.right_source_path,
+      expected_revision:revision, decision:$("pairDecision").value,
+      evaluation_set:$("pairEvaluationSet").value, reason:$("pairReason").value};
+    const ticket = ++pairRequest;
+    let successor = advance ? pairResult.pairs[index + 1] : null;
     pairSaving = true; pairLocks();
     try {
-      const saved = await api("api/pairs", {
-        left: pair.left_source_path, right: pair.right_source_path,
-        expected_revision: pairRevision, decision: $("pairDecision").value,
-        evaluation_set: $("pairEvaluationSet").value, reason: $("pairReason").value
-      });
+      // Resolve a boundary successor before writing. Its identity and revision must
+      // agree with the queue the reviewer actually saw; an ordinal alone is unsafe.
+      if (advance && !successor && pairResult.pair_next_offset != null) {
+        const offset = pairResult.pair_next_offset;
+        const next = await api("api/pairs?decision=" + filter + "&offset=" + offset);
+        if (ticket !== pairRequest) return;
+        if (next.revision !== revision || !next.pairs?.length ||
+            (next.pair_offset !== undefined && next.pair_offset !== offset)) {
+          throw new Error("The pair queue changed. Your edits are preserved; reload this pair and the queue before saving and advancing.");
+        }
+        successor = next.pairs[0];
+      }
+      const saved = await api("api/pairs", payload);
       if (ticket !== pairRequest) return;
-      workflowDirty = false;
-      pairSaving = false;
-      await loadPairs(saved.pair_id);
-      if (pairResult) status("pairMessage", "Pair decision saved · revision " + saved.revision);
-      else status("pairMessage", "Pair decision saved · revision " + saved.revision + ". The queue could not reload; restore access and reload the pair queue.", true);
+      if (saved.pair_id !== pair.pair_id || !Number.isInteger(saved.revision) || saved.revision < revision) {
+        throw new Error("The server did not confirm this pair's saved revision. Your edits are preserved; reload this pair to check the saved decision.");
+      }
+      workflowDirty = false; pairSaving = false; pendingPairResume = null;
+      pairRevision = saved.revision;
+      currentPair = {...pair, decision:payload.decision, evaluation_set:payload.evaluation_set, reason:payload.reason};
+      const prefix = "Pair decision saved · revision " + saved.revision;
+      let outcome;
+      if (index < 0) {
+        outcome = await compare(pair.left_source_path, pair.right_source_path, true, false);
+        status("pairMessage", outcome.ok ? prefix : prefix + ". The comparison could not reload; restore access and reload this pair.", !outcome.ok);
+      } else {
+        if (advance && successor) {
+          const removed = filter !== "all" && payload.decision !== filter;
+          pairOffset = Math.floor((originalOffset + index + 1 - Number(removed)) / 20) * 20;
+        }
+        outcome = await loadPairs(advance && successor ? successor.pair_id : saved.pair_id, false,
+          {exact:true, expectedRevision:saved.revision, focus:false});
+        if (!outcome.ok) status("pairMessage", prefix + ". The queue could not reload; restore access and reload the pair queue.", true);
+        else if (outcome.changed || (advance && successor && !outcome.selected)) {
+          status("pairMessage", prefix + ". The queue changed; choose a pair to continue. No automatic advance was made.", true);
+        } else if (advance && !successor) {
+          status("pairMessage", prefix + ". This was the last pair in the queue; no next pair was selected.");
+        } else if (advance) status("pairMessage", prefix + ". Showing the next pair.");
+        else status("pairMessage", prefix + (outcome.selected ? "" : ". This pair no longer matches the filter; choose a pair to continue."));
+      }
+      focusPair(advance && successor && outcome.ok && outcome.selected ? "pairInfo" : "pairMessage");
       document.dispatchEvent(new Event("reviews-saved"));
-    } catch (error) { if (ticket === pairRequest) status("pairMessage", error.message, true); }
-    finally { if (ticket === pairRequest) { pairSaving = false; pairLocks(); } }
-  };
+    } catch (error) {
+      if (ticket === pairRequest) {
+        const explained = renderPairConflict(error.relationshipConflict, pair, revision, payload);
+        status("pairMessage", explained ? "Pair decision not saved. The relationships below conflict with this decision. Your edits are preserved." : error.message, true);
+        focusPair("pairMessage");
+      }
+    } finally {
+      if (ticket === pairRequest) { pairSaving = false; pairLocks(); }
+    }
+  }
+  $("pairForm").onsubmit = event => { event.preventDefault(); return savePair(); };
+  $("saveNextPair").onclick = () => savePair(true);
+  document.addEventListener("keydown", event => {
+    if ($("pairsPane").hidden || event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229 ||
+        event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+    const editable = element => element && (["INPUT", "SELECT", "TEXTAREA"].includes(element.tagName) ||
+      element.isContentEditable || element.closest?.('[contenteditable=""], [contenteditable="true"], [role="textbox"]'));
+    if (editable(event.target) || editable(document.activeElement)) return;
+    const action = {ArrowRight:"pairNextItem", j:"pairNextItem", ArrowLeft:"pairPreviousItem", k:"pairPreviousItem", s:"savePair", n:"saveNextPair"}[event.key];
+    if (!action || $(action).disabled) return;
+    event.preventDefault();
+    if (action === "savePair") savePair(); else $(action).click();
+  });
 
   $("evaluatePairs").onclick = async () => {
     evaluatingPairs = true; pairLocks();
@@ -225,6 +454,7 @@ if (data.session) {
   };
 
   let reviewChangesRequest = 0, reviewChangesResult = null, reviewChangesLoading = false;
+  let qualificationChangesIdentity = null;
   function reviewChangesLocks() {
     $("reviewChangesPrev").disabled = reviewChangesLoading || !reviewChangesResult?.offset;
     $("reviewChangesNext").disabled = reviewChangesLoading || reviewChangesResult?.next_offset == null;
@@ -278,7 +508,9 @@ if (data.session) {
       if ($("reviewChangesKind").value) query.set("kind", $("reviewChangesKind").value);
       const result = await api("api/review-changes?" + query);
       if (ticket !== reviewChangesRequest) return;
-      if (expectedIdentity && result.inspection_sha256 !== expectedIdentity) {
+      const expected = qualificationChangesIdentity || expectedIdentity;
+      if (expected && result.inspection_sha256 !== expected) {
+        if (qualificationChangesIdentity) throw new Error("The selected change snapshot is stale. Refresh changes to inspect the current revision.");
         reviewChangesResult = null;
         return loadReviewChanges(0, null, true);
       }
@@ -294,11 +526,28 @@ if (data.session) {
       if (ticket === reviewChangesRequest) { reviewChangesLoading = false; reviewChangesLocks(); }
     }
   }
-  $("refreshReviewChanges").onclick = () => loadReviewChanges(0);
+  $("refreshReviewChanges").onclick = () => { qualificationChangesIdentity = null; return loadReviewChanges(0); };
   $("reviewChangesKind").onchange = () => loadReviewChanges(0);
   $("reviewChangesPrev").onclick = () => loadReviewChanges(Math.max(0, reviewChangesResult.offset - 20), reviewChangesResult.inspection_sha256);
   $("reviewChangesNext").onclick = () => loadReviewChanges(reviewChangesResult.next_offset, reviewChangesResult.inspection_sha256);
-  document.addEventListener("reviews-saved", () => loadReviewChanges(0));
+  document.addEventListener("reviews-saved", () => {
+    if (qualificationChangesIdentity) {
+      ++reviewChangesRequest; reviewChangesLoading = false; reviewChangesResult = null;
+      $("reviewChangesList").replaceChildren();
+      ["reviewChangesRevision", "reviewChangesCounts", "reviewChangesPage"].forEach(id => text(id, ""));
+      status("reviewChangesStatus", "Saved reviews changed. Refresh changes to inspect the current revision.", true);
+      reviewChangesLocks();
+    } else loadReviewChanges(0);
+  });
+  qualificationRoutes = {
+    blocked: () => pairLoading || pairSaving || evaluatingPairs || publicationLoading || publicationStarting,
+    changes(result) {
+      ++reviewChangesRequest; reviewChangesLoading = false;
+      qualificationChangesIdentity = result.inspection_sha256; reviewChangesResult = result;
+      $("reviewChangesKind").value = "";
+      renderReviewChanges(result, false);
+    },
+  };
 
   const defaults = data.publication;
   function restorePublicationSettings(settings) {
@@ -311,56 +560,106 @@ if (data.session) {
   }
   restorePublicationSettings(defaults);
   text("publicationDestinations", "Groups and QA: " + defaults.runs + " · Training exports: " + defaults.exports);
+  $("publicationForm").oninput = $("publicationForm").onchange = () => { publicationSettingsDirty = true; };
 
-  function showPublication(result) {
+  function publicationLocks() {
+    $("publicationFields").disabled = publicationLoading || publicationStarting ||
+      publicationRevision === null || publicationJob?.status === "running";
+  }
+  function nextPublicationRequest() {
     clearTimeout(publicationTimer);
+    publicationTimer = null;
+    publicationCopies.forEach(control => control.invalidate());
+    return ++publicationRequest;
+  }
+  function publicationUnavailable(error) {
+    // Keep the last durable job and its output links visible while reconnecting.
+    publicationRevision = null;
+    status("publicationStatus", error.message + " Refresh review status to reconnect. No publication is started by refreshing.", true);
+    publicationLocks();
+  }
+  function showPublication(result, ticket) {
+    publicationJob = result;
     status("publicationStatus", result.message, result.status === "failed");
-    $("publicationFields").disabled = result.status === "running" || publicationRevision === null;
+    publicationLocks();
+    publicationCopies.forEach(control => control.dispose()); publicationCopies = [];
     $("publicationOutputs").replaceChildren();
     Object.entries(result.outputs).forEach(([kind, output]) => {
-      const item = document.createElement("li"), path = document.createElement("code");
+      const item = document.createElement("li"), path = document.createElement("div");
       const summary = output.summary;
       let description = kind === "groups" ? `Groups · revision ${summary.review_revision} · ${summary.groups} groups · ${summary.review_complete ? "decisions complete" : "review incomplete"}` :
         kind === "export" ? `Verified export · ${summary.images} images · ${summary.split_images.train || 0} train / ${summary.split_images.validation || 0} validation` :
           `QA · ${summary.images} images · ${summary.pilot_images} pilot images`;
       item.append(document.createTextNode(description), document.createElement("br"));
-      path.textContent = output.path; item.append(path); $("publicationOutputs").append(item);
+      const copy = createPathCopy(path, kind === "qa" ? "published QA report folder" : kind + " folder");
+      copy.set(output.path, result.attempt_id + ":" + kind + ":" + output.path);
+      publicationCopies.push(copy);
+      item.append(path); $("publicationOutputs").append(item);
     });
     $("openPublication").hidden = !result.outputs.qa;
     if (result.outputs.qa) $("openPublication").href = result.outputs.qa.url;
-    if (result.status === "running") publicationTimer = setTimeout(pollPublication, 750);
+    if (result.status === "running") publicationTimer = setTimeout(() => {
+      // A cleared timer may already be queued. It cannot start a stale read.
+      if (ticket === publicationRequest && !publicationStarting) pollPublication();
+    }, 750);
   }
   async function pollPublication() {
-    try { showPublication(await api("api/publication")); }
-    catch (error) { status("publicationStatus", error.message + " Refresh to reconnect to the publication job.", true); }
+    const ticket = nextPublicationRequest();
+    try {
+      const job = await api("api/publication");
+      if (ticket !== publicationRequest) return;
+      showPublication(job, ticket);
+    } catch (error) {
+      if (ticket === publicationRequest) publicationUnavailable(error);
+    }
   }
   async function loadPublication() {
+    qualificationChangesIdentity = null;
     loadReviewChanges(0);
-    $("publicationFields").disabled = true;
+    const ticket = nextPublicationRequest();
+    publicationLoading = true; publicationLocks();
     try {
       const [state, job] = await Promise.all([api("api/pairs?decision=all"), api("api/publication")]);
+      if (ticket !== publicationRequest) return;
       if (!publicationSettingsLoaded) {
-        if (job.settings) restorePublicationSettings(job.settings);
+        if (job.settings && !publicationSettingsDirty) restorePublicationSettings(job.settings);
         publicationSettingsLoaded = true;
       }
       publicationRevision = state.revision;
-      text("publicationReadiness", `Current revision ${state.revision} · ${state.groups} groups · ${state.pair_counts.unreviewed || 0} unresolved pairs · ${state.image_counts.unreviewed || 0} unreviewed images · ${state.similarity_errors} similarity errors`);
-      showPublication(job);
-    } catch (error) { publicationRevision = null; status("publicationReadiness", error.message, true); }
+      status("publicationReadiness", `Current revision ${state.revision} · ${state.groups} groups · ${state.pair_counts.unreviewed || 0} unresolved pairs · ${state.image_counts.unreviewed || 0} unreviewed images · ${state.similarity_errors} similarity errors`);
+      showPublication(job, ticket);
+    } catch (error) {
+      if (ticket === publicationRequest) publicationUnavailable(error);
+    } finally {
+      if (ticket === publicationRequest) { publicationLoading = false; publicationLocks(); }
+    }
   }
   $("refreshPublication").onclick = loadPublication;
   $("publicationForm").onsubmit = async event => {
     event.preventDefault();
-    if (publicationRevision === null) return;
-    $("publicationFields").disabled = true;
+    if (publicationRevision === null || publicationLoading || publicationStarting || publicationJob?.status === "running") return;
+    const ticket = nextPublicationRequest();
+    publicationStarting = true; publicationLocks();
+    let accepted = false;
     try {
-      showPublication(await api("api/publication", {
+      await api("api/publication", {
         mode: event.submitter?.value || "groups", expected_revision: publicationRevision,
         captions_run: $("publicationCaptions").value.trim(),
         export: {validation_ratio: Number($("publicationRatio").value) / 100,
           seed: Number($("publicationSeed").value), split_strategy: $("publicationStrategy").value,
           resolution: Number($("publicationResolution").value), repeats: Number($("publicationRepeats").value)}
-      }));
-    } catch (error) { status("publicationStatus", error.message, true); $("publicationFields").disabled = false; }
+      });
+      accepted = true;
+    } catch (error) {
+      if (ticket === publicationRequest) publicationUnavailable(error);
+    } finally {
+      publicationStarting = false;
+      // GET adds navigable output links and observes an immediately completed
+      // job. A reconnect may also have run before this POST was accepted. Read
+      // after settlement in either case; never replay an ambiguous mutation.
+      if (accepted || ticket !== publicationRequest) await loadPublication();
+      else publicationLocks();
+    }
   };
+  publicationLocks();
 }

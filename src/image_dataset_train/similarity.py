@@ -24,6 +24,7 @@ from image_dataset_train.diagnostics import publish_directory
 from image_dataset_train.execution import RunClock, processing_history
 from image_dataset_train.inventory import file_sha256
 from image_dataset_train.inventory_data import read_inventory
+from image_dataset_train.progress import ProgressObserver, observed_work
 
 PHASH_VERSION = "phash64-padded-white-gray-v1"
 PHASH_SIZE = 32
@@ -163,12 +164,14 @@ def _json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
 
 
+@observed_work("similarity")
 def propose_similar(
     config: Config,
     inventory: Path,
     *,
     max_distance: int = 8,
     progress: Callable[[str], None] | None = None,
+    on_progress: ProgressObserver | None = None,
 ) -> tuple[Path, dict]:
     """Publish review-only perceptual-hash candidates without changing sources."""
     clock = RunClock()
@@ -187,6 +190,10 @@ def propose_similar(
     image_rows = [row for row in images if row["decision"] in {"candidate", "review"}]
     exact_duplicates = sum(row["decision"] == "duplicate" for row in images)
     image_rows.sort(key=lambda row: row["source_path"])
+    work = on_progress
+    work.define("inspected_images", "images", len(image_rows))
+    work.define("hashed_images", "images")
+    work.define("proposed_pairs", "pairs")
     tree = _BKTree()
     hash_by_path: dict[str, str] = {}
     errors = 0
@@ -223,6 +230,7 @@ def propose_similar(
                 item.update(phash=f"{value:016x}", decision="indexed")
                 hash_by_path[row["source_path"]] = item["phash"]
                 images_hashed += 1
+                work.update("hashed_images", images_hashed)
                 for distance, prior_path, prior_digest in tree.query(value, max_distance):
                     pair_identity = "\0".join(
                         (
@@ -249,8 +257,10 @@ def propose_similar(
                         json.dumps(proposal, ensure_ascii=False, sort_keys=True) + "\n"
                     )
                     pairs_proposed += 1
+                    work.update("proposed_pairs", pairs_proposed)
                 tree.add(value, row["source_path"], row["sha256"])
             images_file.write(json.dumps(item, ensure_ascii=False, sort_keys=True) + "\n")
+            work.update("inspected_images", number)
             if progress and number % 100 == 0:
                 progress(
                     f"Hashed {number:,}/{len(image_rows):,} images; "

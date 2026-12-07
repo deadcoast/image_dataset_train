@@ -5,19 +5,26 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable
 from copy import deepcopy
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
 from image_dataset_train.annotations import annotation_name
 from image_dataset_train.captions import CAPTION_VERSION, check_rules, rules_identity
-from image_dataset_train.config import CaptionConfig, SubsetRule, _caption_phrase, _probability
+from image_dataset_train.config import (
+    CaptionConfig,
+    SubsetRule,
+    _caption_phrase,
+    _probability,
+    config_values,
+)
 from image_dataset_train.model_bundle import Label
 
 
 class SavedCaptionRulesUnavailable(ValueError):
     """Historical evidence is absent or belongs to an unsupported rule engine."""
 
-    def __init__(self, reason_code: str, reason: str):
+    def __init__(self, reason_code: str, reason: str, *, missing_fields=()):
         self.reason_code = reason_code
+        self.missing_fields = tuple(missing_fields)
         super().__init__(reason)
 
 
@@ -102,7 +109,7 @@ def _recorded_rules(value: object) -> tuple[CaptionConfig | None, list[str]]:
     if missing:
         return None, missing
     rules = CaptionConfig(**deepcopy(value))
-    if json.dumps(asdict(rules), sort_keys=True, allow_nan=False) != json.dumps(
+    if json.dumps(config_values(rules), sort_keys=True, allow_nan=False) != json.dumps(
         value, sort_keys=True, allow_nan=False
     ):
         raise ValueError("Saved caption rules are not in their recorded canonical form")
@@ -115,6 +122,19 @@ def resolve_saved_caption_rules(metadata: dict, labels: list[Label]) -> SavedCap
     Only the recorded version, complete rules, default threshold and vocabulary
     determine interpretation. Malformed present evidence is never a legacy fallback.
     """
+    return _resolve_saved_caption_rules(metadata, labels)
+
+
+def resolve_saved_caption_rule_metadata(metadata: dict) -> SavedCaptionRules:
+    """Validate recorded grammar/default/digest without claiming vocabulary validation.
+
+    Export provenance does not archive the model vocabulary. This explicit path
+    retains the same metadata contract and never invents labels or current defaults.
+    """
+    return _resolve_saved_caption_rules(metadata, None)
+
+
+def _resolve_saved_caption_rules(metadata: dict, labels: list[Label] | None) -> SavedCaptionRules:
     if type(metadata) is not dict:
         raise ValueError("Saved caption metadata must be an object")
     fields = {
@@ -152,11 +172,13 @@ def resolve_saved_caption_rules(metadata: dict, labels: list[Label]) -> SavedCap
     if "caption_rules" in metadata:
         rules, omissions = _recorded_rules(metadata["caption_rules"])
         missing.extend(omissions)
-    if rules is not None:
+    if rules is not None and labels is not None:
         check_rules(labels, rules)
     if missing:
         raise SavedCaptionRulesUnavailable(
-            "missing_rules", "Saved caption rules are incomplete; missing: " + ", ".join(missing)
+            "missing_rules",
+            "Saved caption rules are incomplete; missing: " + ", ".join(missing),
+            missing_fields=sorted(missing),
         )
     assert rules is not None
     default = metadata["default_general_threshold"]

@@ -72,10 +72,10 @@ stored core-plan checksum does not include the CLI selection guard.
 
 ## Continue review and publication
 
-Inspect [changes since a report](REVIEW-CHANGES.md) to see net image/pair changes
+Inspect [changes since a report](../docs/REVIEW-CHANGES.md) to see net image/pair changes
 before publishing. The report's original contents and assessment remain intact.
 
-Use [review history](REVIEW-HISTORY.md) to inspect the attributed batch members or
+Use [review history](../docs/REVIEW-HISTORY.md) to inspect the attributed batch members or
 restore an individual image's earlier state. An individual restoration does not
 undo the other members. Ordinary image corrections continue to work after a batch.
 
@@ -84,5 +84,5 @@ reviews; different saved builds require a new job. Existing exports, source imag
 sidecars, label-evaluation workspaces and report-bound assessments are unchanged.
 Human acceptance must be recorded separately against the report actually reviewed.
 
-See [individual review](REVIEW.md), [preparation](PREPARATION.md), and
+See [individual review](../docs/REVIEW.md), [preparation](../docs/PREPARATION.md), and
 [collection selection](COLLECTIONS.md).

@@ -9,7 +9,7 @@ PLAN_STATUS: open
 IDENTIFY_GATE: only_after_current_plan_complete
 -->
 
-Design reviewed: 2026-10-11. Implementation status refreshed: 2026-11-12.
+Design reviewed: 2026-10-11. Implementation status refreshed: 2026-11-15.
 Intake, local tagging, Trainime directory actions, similarity proposals, durable
 review decisions, caption overrides, and group snapshots are implemented.
 Group-aware splitting, verified image/caption exports, and Kohya configuration
@@ -74,15 +74,83 @@ and trainer-status reads bind their values and identity to checked artifact
 snapshots, reject detected changes and retain offline/historical inspection.
 SC02 general reader extraction and TM21 measured query optimization remain queued.
 
-The next scheduled source batch is **QOL21 + localized SC15**, defined in
-[TODO](../TODO.md#publication-reconnect-ordering): keep publication reconnect
-reachable and fence stale load/start/poll responses while preserving durable jobs,
-settings and revision guards. Broader SC15 request abstraction remains queued.
-Existing M4 workflow improvements such as QOL04/QOL15 follow
-the confirmed integrity/recovery gaps. Other operating improvements remain
-ordered candidates: SC04/SC12 for reliable writes/settings; DP03/NF14/QOL12/QOL13
-for preparation clarity and storage/recovery; CF11 before split search/constraints;
-TM01/TM02 measurements before larger storage, inference or report redesigns.
+**QOL21 + localized SC15** are delivered in
+[0.21.0](COMPLETED.md#publication-reconnect-0210): publication reconnect remains
+reachable, draft settings and durable outputs survive failures, and request/timer
+ordering protects current readiness and submission ownership. Broader SC15 request
+abstraction remains queued.
+
+**QOL04 + localized QOL15** are delivered in
+[0.22.0](COMPLETED.md#pair-keyboard-0220): guarded pair navigation/save-and-next,
+exact filtered successors, deliberate focus and truthful save/reload recovery.
+Broader QOL15 accessibility work remains queued.
+
+**CF03** is delivered in
+[0.23.0](COMPLETED.md#relationship-conflicts-0230): exact/related conflict witnesses,
+source identities, preserved rejection and deliberate CLI/API/pair recovery.
+Broader SC08 service extraction remains queued.
+
+**QOL05** is delivered in [0.24.0](COMPLETED.md#pair-inspection-0240):
+checked native-resolution pair delivery, fit/100% zoom/pan, optional synchronized
+views and source-bound recovery. Broader QOL15 accessibility work remains queued;
+SC08 service extraction remains queued.
+
+**QOL19** is delivered in [0.25.0](COMPLETED.md#qualification-navigation-0250):
+exact report-bound pilot navigation and direct receipt/change evidence actions,
+preserving identities, drafts, request ordering and separate human acceptance.
+
+**SC04** is delivered in [0.26.0](COMPLETED.md#durable-json-0260):
+one atomic JSON implementation preserves serialization and caller ownership,
+synchronizes completed temporary contents before replacement, and retains the
+original failure with bounded cleanup or explicit retained-file recovery.
+
+**SC12** is delivered in [0.27.0](COMPLETED.md#immutable-configuration-0270):
+immutable nested settings and explicit serialization preserve validated values,
+historical artifact interpretation and deterministic recorded identities.
+
+**DP03** is delivered in [0.28.0](COMPLETED.md#preparation-readiness-0280):
+read-only source/caption/model and workspace/destination observations, explicit
+storage uncertainty and exact commands preserve the chosen preparation request.
+Execution-time verification and human acceptance remain authoritative.
+
+**NF14** is delivered in [0.29.0](COMPLETED.md#storage-inventory-0290):
+read-only owned-storage and reference inventory separates logical/physical/
+allocated/content measurements, uncertainty and protection. Metadata-only reads
+do not certify payload integrity or a verified orphan; cleanup remains excluded.
+
+**QOL12** is delivered in [0.30.0](COMPLETED.md#preparation-progress-0300):
+structured progress preserves truthful units, unknown totals, small-job terminal
+events and separate current/reused/recovered work with durable stage identity.
+
+**QOL13** is delivered in [0.31.0](COMPLETED.md#copy-actions-0310):
+shared exact command values, native shell rendering and copy controls preserve
+selected identities, environment scope, drafts and truthful manual fallback.
+
+**CF11** is delivered in [0.32.0](COMPLETED.md#split-diagnostics-0320):
+additive objective/start/end/search counters and structural explanations preserve
+assignments, public balance fields and older export replay. A bounded neighborhood
+without an improvement does not establish a global optimum.
+
+**CF12** is delivered in [0.33.0](COMPLETED.md#split-candidates-0330):
+bounded deterministic comparison and explicit frozen selection publish a new
+independent export without search reruns or changes to published assignments.
+Saved preparation jobs retain ownership and archived selection replays offline.
+
+**CF14** is delivered in [0.34.0](COMPLETED.md#qa-distributions-0340):
+recorded geometry and caption distributions retain explicit populations and
+missing values; exact outlier navigation preserves report selection and drafts.
+
+**CF15** is delivered in [0.35.0](COMPLETED.md#rerun-comparability-0350):
+frozen processing contexts explain equal/changed/unavailable/inapplicable evidence
+in the existing selected-snapshot comparison, preserving historical offline replay.
+
+The next scheduled source batch is **TM01**, defined in
+[TODO](../TODO.md#collection-benchmark). Record explicitly selected workloads,
+stage invocations, counts, cache state, environment and existing measured metrics
+before larger storage, inference or report changes. This supports CF09 without
+closing dataset acceptance. TM02's optional resource sampling remains separate;
+CF13 still requires a concrete evaluated constraint need. SC05, broader SC06,
+QOL15 and SC08 remain queued.
 Do not promote that whole sequence at once or make every proposal a new required
 PLAN gate. Original priorities remain historical provenance; the source review
 explains the present execution priority and any narrowed scope.

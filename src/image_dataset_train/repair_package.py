@@ -13,7 +13,8 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
-from image_dataset_train.diagnostics import app_home, atomic_json
+from image_dataset_train.atomic_json import atomic_json
+from image_dataset_train.diagnostics import app_home
 
 PACKAGE = "image_dataset_train"
 MAX_MEMBER_BYTES = 5 * 1024 * 1024

@@ -49,6 +49,13 @@ stores these fields under `content`; normal CLI output prints the included count
 ratings, leading tags, and model/provider information. Existing QA reports remain
 readable; generate a new report to add these aggregates.
 
+New reports also include **Image geometry and caption lengths**, with separate
+snapshot, included, train, validation and pilot populations. Available, unavailable
+and invalid measurements are explicit; known-empty captions contribute zero
+without becoming valid training captions. Smallest/largest example links open a
+temporary image queue while preserving filters and draft guards. See
+[QA distributions](QA-DISTRIBUTIONS.md) for units, bins, statistics and navigation.
+
 ## Freeze an explicit pilot
 
 The default pilot uses coverage of findings, annotations, geometry, and seeded

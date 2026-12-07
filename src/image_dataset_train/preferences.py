@@ -7,8 +7,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from image_dataset_train.atomic_json import atomic_json
 from image_dataset_train.diagnostics import app_home as app_home
-from image_dataset_train.diagnostics import atomic_json
 
 
 def image_directory(value: str) -> Path:

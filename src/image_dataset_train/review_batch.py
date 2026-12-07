@@ -9,8 +9,8 @@ from pathlib import Path
 
 from filelock import FileLock, Timeout
 
+from image_dataset_train.atomic_json import atomic_json
 from image_dataset_train.config import Config
-from image_dataset_train.diagnostics import atomic_json
 from image_dataset_train.review_history import (
     _changes,
     _digest,

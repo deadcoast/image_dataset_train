@@ -129,6 +129,7 @@ const context = vm.createContext({document,console,URL,URLSearchParams,Map,Promi
     $(item+'Pane').hidden=item!==name),loadTraining(){},reportTable(){}});
 vm.runInContext(fs.readFileSync(assets+'/qa_preferences.js','utf8'),context);
 vm.runInContext(fs.readFileSync(assets+'/qa_report.js','utf8'),context);
+vm.runInContext(fs.readFileSync(assets+'/qa_pair_inspection.js','utf8'),context);
 vm.runInContext(fs.readFileSync(assets+'/qa_workflow.js','utf8'),context);
 const controls = vm.runInContext(`({loadForms,readCorrection,readAssessment,apply,render,
   loadImagePreview,lockNavigation,

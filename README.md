@@ -24,7 +24,9 @@ dataset status 'D:\datasets\collection' --verify
 dataset resume 'D:\datasets\collection'
 ```
 
-Preview reads the images without writes, downloads or inference. Resume checks
+Preview explains caption/model blockers, destination constraints and storage
+evidence, then prints the exact next commands. It performs no writes, downloads
+or inference. See [preparation readiness](docs/PREPARATION-READINESS.md). Resume checks
 saved stage inputs and outputs before reusing them. Saved review changes use
 `resume --refresh-reviews`; changed source files or settings use a new `prepare
 ... --new` job. Earlier attempts and outputs remain available. Commands work
@@ -50,6 +52,33 @@ The list only contains registered workspaces. Run records show their source,
 stage and identity with commands for the selected report. Recovery status retains
 failed and superseded attempts; generated resume commands name the expected job.
 See [collection navigation](docs/COLLECTIONS.md).
+
+Inspect models, caches, snapshots and recovery copies with `dataset storage`.
+It reports measured and unknown storage, shared ownership and protected evidence
+without changing files. Add `--collection artwork` to focus the output or
+`--content-hashes` for a deeper content comparison. See
+[storage inventory](docs/STORAGE-INVENTORY.md).
+
+Preparation and resume report measured files, images, pairs and payload bytes on
+stderr while keeping stdout JSON clean. Cached scores, inference and verified
+reused outputs remain distinct. See [preparation progress](docs/PREPARATION-PROGRESS.md).
+
+The reviewer offers copy controls for dataset paths and exact review/import
+commands, with PowerShell and POSIX choices and a manual-copy fallback. Terminal
+commands use the host shell. See [copy actions](docs/COPY-ACTIONS.md).
+
+QA split coverage explains the saved balance objective, search stopping reason
+and indivisible-group limits without changing assignments. See
+[split diagnostics](docs/SPLIT-DIAGNOSTICS.md).
+
+Use `dataset split-preview` to compare bounded seed/search choices, then explicitly
+select one for a new export. Prepared directories use their saved job settings;
+published exports keep their assignments. See [split candidates](docs/SPLIT-CANDIDATES.md).
+
+New QA reports also summarize recorded image geometry and caption lengths, with
+explicit missing observations and links to the smallest and largest examples.
+Inspect them in **Snapshot report** without losing your image filters or draft
+edits. See [QA distributions](docs/QA-DISTRIBUTIONS.md).
 
 To find retained caption backups and repair history:
 
@@ -80,6 +109,14 @@ The [recovery controls](docs/REVIEWER-RECOVERY.md) explain empty queues and retr
 unavailable previews or saved form reads while preserving unrelated unsaved work.
 [Saved browsing](docs/REVIEW-PREFERENCES.md) restores image filters and image/pair
 positions when you reopen the same report, and keeps named filter views.
+[Full-resolution pair inspection](docs/PAIR-INSPECTION.md) adds fit/100%, zoom,
+pan and optional synchronized views while preserving relationship drafts.
+[Qualification navigation](docs/QUALIFICATION-NAVIGATION.md) opens the exact
+outstanding pilot images, trainer receipts and saved snapshot changes.
+[Pair keyboard review](docs/PAIR-REVIEW.md) adds guarded navigation and save-and-next,
+with explicit conflict and queue-reload recovery.
+[Relationship conflict explanations](docs/RELATIONSHIP-CONFLICTS.md) show the exact
+connecting path and let you inspect saved judgments before making a correction.
 [Judgment integrity](docs/REVIEW-INTEGRITY.md) keeps persisted state, history and
 attribution consistent. Label shortcuts obey the same eligibility checks as Save;
 unavailable images can be retried without losing edits.
@@ -88,6 +125,8 @@ inference to the requested bundle and interpret saved scores using their checked
 recorded thresholds, with explicit mismatch and historical-evidence recovery.
 [Artifact snapshot checks](docs/ARTIFACT-SNAPSHOTS.md) keep catalog results and
 trainer status tied to verified bytes, with recovery after detected changes.
+The [publication recovery guide](docs/PUBLICATION-RECOVERY.md) covers reconnecting
+after a failed status check while preserving settings and durable job outputs.
 
 After saving corrections and publishing an updated export, compare the exact inputs:
 
@@ -97,6 +136,9 @@ dataset snapshot-compare --before 'D:\datasets\old-export' --after 'D:\datasets\
 
 The verified report shows caption edits, membership, grouping and split changes.
 See [snapshot comparison](docs/SNAPSHOT-COMPARISON.md) to retain a portable receipt.
+Comparisons also separate recorded source, review, model, inference, caption-rule
+and publisher context from occurrence changes. Missing historical evidence stays
+unavailable. See [rerun comparability](docs/RERUN-COMPARABILITY.md).
 
 ## Source-side caption actions
 
@@ -147,7 +189,12 @@ Doctor repairs missing dependencies, damaged application files, saved settings,
 and model/score caches. Damaged settings and cache files are preserved in recovery.
 If the command cannot start, run `install.cmd` again. Failed installs and operations
 print a specific recovery action and the log path. See
-[installation and recovery](docs/INSTALLATION.md).
+[installation and recovery](docs/INSTALLATION.md). The
+[durable JSON write contract](docs/DURABLE-JSON.md) explains how metadata,
+review and settings writes preserve prior data and report retained temporary files.
+Validated settings retain immutable nested rules; see
+[configuration and reproducibility](docs/IMMUTABLE-CONFIGURATION.md) for changing
+settings and preserving saved identities.
 
 Direct commands use the same pipeline, with no prompts:
 
@@ -232,7 +279,7 @@ Group-aware training exports and independent snapshot verification are implement
 | `dataset review --run <similarity-run>` | List pairs; use `--images` to list images. Save decisions with `--pair`, `--link`, or `--image`. | Reads by default. Edits persist under `paths.reviews`, bound to source paths and hashes; source images and captions remain unchanged. |
 | `dataset review-history list\|show\|restore --collection <name>` | Inspect earlier image/pair edits and preview restoring a selected revision. | [Restore](docs/REVIEW-HISTORY.md) requires explicit apply with matching preview/revision guards; it appends history and leaves sources, exports and acceptance intact. |
 | `dataset review-history changes --collection <name>` | Explain saved image/pair changes since the selected report. | [Snapshot changes](docs/REVIEW-CHANGES.md) validates captured history, separates net changes from history-only advancement and provides publication navigation without writing. |
-| `dataset review-batch --collection <name> --images-file <selection.json> ...` | Preview explicit label, subset or inclusion changes for every selected image. | [Bulk review](docs/BULK-REVIEW.md) applies one guarded atomic batch with actor/reason and per-image history; it preserves captions and published artifacts. |
+| `dataset review-batch --collection <name> --images-file <selection.json> ...` | Preview explicit label, subset or inclusion changes for every selected image. | [Bulk review](.agents/BULK-REVIEW.md) applies one guarded atomic batch with actor/reason and per-image history; it preserves captions and published artifacts. |
 | `dataset groups --run <similarity-run>` | Publish the current related-image groups and review state. | Writes a new snapshot under `paths.runs`, retaining every eligible occurrence and its decisions. Does not split, copy, or export images. |
 | `dataset export --groups <groups-run>` | Split whole groups and select reviewed captions. | Copies included images and captions to a new verified snapshot under `paths.exports`; preserves source files. Optional `--captions <tagging-run>` supplies missing drafts. |
 | `dataset verify-export --run <export-run>` | Recheck a published export. | Read-only; verifies pairs, hashes, membership, and split consistency without the source collection. |

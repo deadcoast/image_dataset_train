@@ -85,7 +85,7 @@ new revision while preserving the original history and published snapshots.
 
 ## Reviewed labels and subsets
 
-Use [bulk review](BULK-REVIEW.md) to inspect and atomically change an explicit set
+Use [bulk review](../.agents/BULK-REVIEW.md) to inspect and atomically change an explicit set
 of images. Membership is listed before apply, and each changed image retains its
 own attributed history within the batch. Captions and human assessments are separate.
 

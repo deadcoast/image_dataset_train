@@ -10,7 +10,8 @@ from pathlib import Path
 
 from filelock import FileLock, Timeout
 
-from image_dataset_train.diagnostics import app_home, atomic_json
+from image_dataset_train.atomic_json import atomic_json
+from image_dataset_train.diagnostics import app_home
 
 
 def path_key(path: str | Path) -> str:

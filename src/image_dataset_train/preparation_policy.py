@@ -12,8 +12,9 @@ from uuid import uuid4
 
 from image_dataset_train import __version__
 from image_dataset_train.annotations import annotation_summary
+from image_dataset_train.atomic_json import atomic_json
 from image_dataset_train.config import Config
-from image_dataset_train.diagnostics import atomic_json, publish_directory
+from image_dataset_train.diagnostics import publish_directory
 from image_dataset_train.execution import RunClock, processing_history
 from image_dataset_train.exporting import (
     _caption,
@@ -27,6 +28,48 @@ from image_dataset_train.inventory import file_sha256
 from image_dataset_train.reviews import _review_pairs, load_context
 
 POLICY = "conservative-v1"
+
+
+def prepare_member_caption(caption: str, row: dict) -> tuple[str, list[dict]]:
+    """Apply the shared caption correction for the planned image conversion."""
+    conversion = (
+        row.get("has_alpha")
+        or row.get("exif_orientation", 1) != 1
+        or Path(row["source_path"]).suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+    )
+    return _caption_for_derivative(caption, "png-exif-white-v1" if conversion else "copy-v1")
+
+
+def member_eligibility(
+    row: dict, saved: str, resolution: int, caption_available: bool | None
+) -> dict:
+    """Apply member eligibility before duplicate/group decisions, without side effects.
+
+    None represents a caption that has not been inspected or generated yet. The
+    executing policy always supplies a boolean; previews must retain that unknown.
+    """
+    problem = None
+    if saved != "exclude":
+        width, height = row["width"], row["height"]
+        scale = min(1, resolution / (width * height) ** 0.5)
+        if min(width, height) * scale < 64:
+            problem = "below_trainer_bucket_minimum"
+        elif caption_available is False:
+            problem = "caption_unavailable"
+    decision, reason = saved, "retained_saved_decision"
+    if saved == "unreviewed":
+        decision = "exclude" if problem else "pending" if caption_available is None else "include"
+        reason = problem or (
+            "caption_not_inspected"
+            if caption_available is None
+            else "readable_with_nonempty_caption"
+        )
+    return {
+        "problem": problem,
+        "decision": decision,
+        "reason": reason,
+        "saved_include_blocked": saved == "include" and problem is not None,
+    }
 
 
 def prepare_groups(
@@ -118,11 +161,6 @@ def prepare_groups(
         decision = saved
         caption = None
         if saved != "exclude":
-            width, height = row["width"], row["height"]
-            scale = min(1, config.export.resolution / (width * height) ** 0.5)
-            problem = None
-            if min(width, height) * scale < 64:
-                problem = "below_trainer_bucket_minimum"
             sidecar = (
                 _source_bytes(
                     source,
@@ -136,25 +174,23 @@ def prepare_groups(
             try:
                 caption, caption_origin = _caption(member, sidecar, drafts)
                 effective_captions[path] = {"text": caption, "origin": caption_origin}
-                conversion = (
-                    row.get("has_alpha")
-                    or row.get("exif_orientation", 1) != 1
-                    or Path(path).suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
-                )
-                prepared_caption, adjustments = _caption_for_derivative(
-                    caption, "png-exif-white-v1" if conversion else "copy-v1"
-                )
+                prepared_caption, adjustments = prepare_member_caption(caption, row)
                 effective_captions[path].update(
                     prepared_text=prepared_caption, adjustments=adjustments
                 )
+                caption_available = True
             except (UnicodeError, ValueError) as exc:
-                problem = problem or "caption_unavailable"
+                caption_available = False
                 effective_captions[path] = {"error": str(exc)}
-            if saved == "include" and problem:
-                blockers.append({"code": problem, "source_path": path, "saved_include": True})
+            eligibility = member_eligibility(
+                row, saved, config.export.resolution, caption_available
+            )
+            decision, reason = eligibility["decision"], eligibility["reason"]
+            if eligibility["saved_include_blocked"]:
+                blockers.append(
+                    {"code": eligibility["problem"], "source_path": path, "saved_include": True}
+                )
             elif saved == "unreviewed":
-                decision = "exclude" if problem else "include"
-                reason = problem or "readable_with_nonempty_caption"
                 explicit_intent = (
                     member.get("caption_override") is not None
                     or member.get("labels_reviewed")

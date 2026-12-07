@@ -19,15 +19,25 @@ from image_dataset_train.config import Config
 from image_dataset_train.diagnostics import publish_directory
 from image_dataset_train.execution import RunClock, intake_counts
 from image_dataset_train.inventory import Record, scan, summarize
+from image_dataset_train.progress import ProgressObserver
 
 
 def _json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
 
 
-def run_scan(config: Config, progress: Callable[[int], None] | None = None) -> tuple[Path, dict]:
+def run_scan(
+    config: Config,
+    progress: Callable[[int], None] | None = None,
+    *,
+    on_progress: ProgressObserver | None = None,
+) -> tuple[Path, dict]:
     clock = RunClock()
-    return publish_scan(config, scan(config.source, config.validation, progress), clock=clock)
+    return publish_scan(
+        config,
+        scan(config.source, config.validation, progress, on_progress=on_progress),
+        clock=clock,
+    )
 
 
 def publish_scan(

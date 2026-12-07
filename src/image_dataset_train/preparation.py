@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -15,14 +16,16 @@ from uuid import uuid4
 from filelock import FileLock, Timeout
 
 from image_dataset_train import __version__
+from image_dataset_train.atomic_json import atomic_json
 from image_dataset_train.config import (
     CaptionConfig,
     Config,
     ExportConfig,
     TaggingConfig,
     ValidationConfig,
+    config_values,
 )
-from image_dataset_train.diagnostics import atomic_json, diagnose
+from image_dataset_train.diagnostics import diagnose
 from image_dataset_train.exporting import _path
 from image_dataset_train.implementation import implementation_identity as _implementation_identity
 from image_dataset_train.implementation import validate_implementation_identity
@@ -30,6 +33,13 @@ from image_dataset_train.inventory import _walk, file_sha256, scan, summarize
 from image_dataset_train.inventory_data import read_inventory
 from image_dataset_train.model_bundle import MODELS
 from image_dataset_train.preparation_policy import POLICY
+from image_dataset_train.preparation_readiness import finding, inspect_readiness
+from image_dataset_train.progress import (
+    ProgressCallback,
+    ProgressObserver,
+    ProgressReporter,
+    terminal_event,
+)
 
 STAGES = ("inventory", "similarity", "tagging", "groups", "policy", "export", "qa")
 PATH_SETTINGS = ("source", "runs", "models", "scores", "reviews", "exports")
@@ -52,7 +62,7 @@ def _digest(value) -> str:
 
 
 def _settings(config: Config) -> dict:
-    value = asdict(config)
+    value = config_values(config)
     for key in PATH_SETTINGS:
         value[key] = str(getattr(config, key).resolve())
     return value
@@ -129,7 +139,8 @@ def _write_config(path: Path, config: Config) -> None:
     for rule in config.captions.subset_rules:
         lines.extend(("", "[[captions.subset_rules]]"))
         lines += [
-            f"{key} = {json.dumps(item, ensure_ascii=False)}" for key, item in asdict(rule).items()
+            f"{key} = {json.dumps(item, ensure_ascii=False)}"
+            for key, item in config_values(rule).items()
         ]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
@@ -336,6 +347,7 @@ def _execute(stage: str, config: Config, job: Path, state: dict, progress: Calla
         return _output(job, state, name)
 
     options = state["options"]
+    observer = getattr(progress, "reporter", None)
     captions = (
         output("tagging")
         if state["stages"].get("tagging", {}).get("status") == "completed"
@@ -343,11 +355,17 @@ def _execute(stage: str, config: Config, job: Path, state: dict, progress: Calla
     )
     if stage == "inventory":
         return run_scan(
-            config, lambda n: progress(f"Inspected {n} files") if n % 100 == 0 else None
+            config,
+            lambda n: progress(f"Inspected {n} files") if n % 100 == 0 else None,
+            on_progress=observer,
         )[0]
     if stage == "similarity":
         return propose_similar(
-            config, output("inventory"), max_distance=options["max_distance"], progress=progress
+            config,
+            output("inventory"),
+            max_distance=options["max_distance"],
+            progress=progress,
+            on_progress=observer,
         )[0]
     if stage == "tagging":
         from image_dataset_train.model_bundle import bundle_path, fetch_bundle, load_bundle
@@ -362,6 +380,8 @@ def _execute(stage: str, config: Config, job: Path, state: dict, progress: Calla
                     "fetch_model",
                 )
             progress("Obtaining the pinned local tagging model")
+            if observer:
+                observer.message("Obtaining the pinned local tagging model")
             fetch_bundle(config.models, config.tagging.model, config.tagging.revision)
         identity = load_bundle(
             bundle, model=config.tagging.model, revision=config.tagging.revision
@@ -372,14 +392,21 @@ def _execute(stage: str, config: Config, job: Path, state: dict, progress: Calla
             )
         state["model_identity"] = identity
         _save(job, state, "model_verified", artifact_id=identity["artifact_id"])
-        return tag_inventory(config, output("inventory"), progress, repair_cache=True)[0]
+        return tag_inventory(
+            config, output("inventory"), progress, repair_cache=True, on_progress=observer
+        )[0]
     if stage == "groups":
         return publish_groups(config, output("similarity"))[0]
     if stage == "policy":
         return prepare_groups(config, output("groups"), captions_run=captions)[0]
     if stage == "export":
         return export_dataset(
-            config, output("policy"), captions_run=captions, progress=progress, allow_prepared=True
+            config,
+            output("policy"),
+            captions_run=captions,
+            progress=progress,
+            allow_prepared=True,
+            on_progress=observer,
         )[0]
     if stage in {"qa", "review_qa"}:
         is_export = stage == "qa"
@@ -532,15 +559,18 @@ def _candidate_metadata(stage: str, path: Path) -> dict:
 
 def _stage(job: Path, state: dict, stage: str, config: Config, progress: Callable) -> None:
     existing = state["stages"].get(stage)
+    reporter = progress.reporter
     if existing and existing.get("status") == "completed":
-        try:
-            path = _output(job, state, stage)
-            if _tree(path) != existing["files"]:
-                raise ValueError(f"Completed {stage} artifacts changed: {path}")
-            _verify_input_identity(job, state, stage, path)
-            _verify_stage(stage, path)
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            raise PreparationRecoveryError(str(exc), "inspect_artifacts") from exc
+        observed = reporter.child(stage, attempt=existing["attempt"], disposition="reused")
+        with observed.stage_boundary():
+            try:
+                path = _output(job, state, stage)
+                if _tree(path) != existing["files"]:
+                    raise ValueError(f"Completed {stage} artifacts changed: {path}")
+                _verify_input_identity(job, state, stage, path)
+                _verify_stage(stage, path)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                raise PreparationRecoveryError(str(exc), "inspect_artifacts") from exc
         progress(f"Reusing verified {stage}")
         return
     if existing:
@@ -555,7 +585,9 @@ def _stage(job: Path, state: dict, stage: str, config: Config, progress: Callabl
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise PreparationRecoveryError(str(exc), "inspect_artifacts") from exc
         if recoverable:
-            _checkpoint(job, state, stage, outputs[0], recovered=True)
+            observed = reporter.child(stage, attempt=existing["attempt"], disposition="recovered")
+            with observed.stage_boundary():
+                _checkpoint(job, state, stage, outputs[0], recovered=True)
             progress(f"Recovered published {stage} after interruption")
             return
     attempt_name = f"attempts/{stage}-{uuid4().hex[:12]}"
@@ -567,9 +599,11 @@ def _stage(job: Path, state: dict, stage: str, config: Config, progress: Callabl
     state["current_stage"] = stage
     _save(job, state, "stage_started", stage=stage, attempt=attempt_name)
     scoped = replace(config, runs=attempt / "runs", exports=attempt / "exports")
-    progress(f"Preparing: {stage}")
-    path = _execute(stage, scoped, job, state, progress)
-    _checkpoint(job, state, stage, path, recovered=False)
+    observed = reporter.child(stage, attempt=attempt_name)
+    with observed.stage_boundary():
+        progress(f"Preparing: {stage}")
+        path = _execute(stage, scoped, job, state, ProgressCallback(progress, observed))
+        _checkpoint(job, state, stage, path, recovered=False)
 
 
 def _review_revision(config: Config) -> int:
@@ -578,7 +612,14 @@ def _review_revision(config: Config) -> int:
     return ReviewStore(config.reviews, config.source).read()["revision"]
 
 
-def _continue(job: Path, state: dict, *, refresh_reviews: bool, progress: Callable) -> dict:
+def _continue(
+    job: Path,
+    state: dict,
+    *,
+    refresh_reviews: bool,
+    progress: Callable,
+    on_progress: ProgressObserver | None = None,
+) -> dict:
     config = _config(state["settings"])
     if (state["status"] != "completed" or refresh_reviews) and state.get(
         "implementation"
@@ -602,7 +643,11 @@ def _continue(job: Path, state: dict, *, refresh_reviews: bool, progress: Callab
         _save(job, state, "review_refresh_requested")
     state.update(status="running", error=None, next_action=None)
     _save(job, state, "continuation_started")
+    reporter = ProgressReporter(on_progress, stage="preparation", job_id=state["job_id"])
+    progress = ProgressCallback(progress, reporter)
+    review_result = None
     try:
+        reporter.emit("preparation", "started", "preparation", "jobs", 0, 1)
         for stage in STAGES:
             if stage == "tagging" and state["options"]["captions"] == "existing":
                 continue
@@ -629,23 +674,126 @@ def _continue(job: Path, state: dict, *, refresh_reviews: bool, progress: Callab
                     _stage(job, state, "review_qa", config, progress)
                     state.update(status="needs_review", next_action="review_then_resume")
                     _save(job, state, "review_required", blockers=policy_summary["blockers"])
-                    return inspect_preparation(Path(state["workspace"]))
+                    review_result = inspect_preparation(Path(state["workspace"]))
+                    break
             _stage(job, state, stage, config, progress)
-        _assert_sources(config, _output(job, state, "inventory"))
-        state.update(status="completed", current_stage=None, completed_at=_now())
-        _save(job, state, "preparation_completed")
+        else:
+            _assert_sources(config, _output(job, state, "inventory"))
+            state.update(status="completed", current_stage=None, completed_at=_now())
+            _save(job, state, "preparation_completed")
     except BaseException as exc:
         state["status"] = "cancelled" if isinstance(exc, KeyboardInterrupt) else "failed"
         state["error"] = {"type": type(exc).__name__, "message": str(exc), **asdict(diagnose(exc))}
         state["next_action"] = getattr(exc, "action", "resume")
         _save(job, state, state["status"], stage=state.get("current_stage"))
+        try:
+            reporter.emit("preparation", terminal_event(exc), "preparation", "jobs", 0, 1)
+        except BaseException:
+            pass
         raise
-    return inspect_preparation(Path(state["workspace"]))
+    # Observation cannot turn an already committed terminal job into a failed job.
+    reporter.emit(
+        "preparation",
+        state["status"],
+        "preparation",
+        "jobs",
+        int(state["status"] == "completed"),
+        1,
+    )
+    return (
+        review_result
+        if review_result is not None
+        else inspect_preparation(Path(state["workspace"]))
+    )
 
 
-def preview_preparation(config: Config, *, captions: str = "model") -> dict:
-    """Read-only, offline source inspection; no model or report/cache writes."""
+def _preparation_options(captions, offline, max_distance, sample_size) -> dict:
+    if (
+        not isinstance(captions, str)
+        or captions not in {"model", "existing"}
+        or type(offline) is not bool
+    ):
+        raise ValueError("Choose model or existing captions and a boolean offline option")
+    if type(max_distance) is not int or not 0 <= max_distance <= 64:
+        raise ValueError("Similarity distance must be an integer between 0 and 64")
+    if type(sample_size) is not int or sample_size < 1:
+        raise ValueError("QA sample size must be a positive integer")
+    return dict(
+        captions=captions, offline=offline, max_distance=max_distance, sample_size=sample_size
+    )
+
+
+def _preview_workspace(config: Config, workspace: Path | None, options: dict, new: bool):
+    observation = {
+        "path": str(workspace) if workspace is not None else None,
+        "status": "not_supplied",
+        "job_id": None,
+        "job_status": None,
+        "reason": None,
+        "stage_artifacts_checked": False,
+    }
+    if workspace is None:
+        return observation, []
+    try:
+        binding = _path(workspace, "collection.json")
+        try:
+            info = binding.stat()
+        except FileNotFoundError:
+            observation["status"] = "new"
+            return observation, []
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"Preparation collection binding is not a regular file: {binding}")
+        _, state = read_preparation_job(workspace)
+        observation.update(job_id=state["job_id"], job_status=state["status"])
+        if state["source"] != str(config.source):
+            status, reason = (
+                "different_source",
+                "This workspace belongs to another source directory.",
+            )
+        elif new:
+            status, reason = "new_job_requested", "A new job was explicitly requested."
+        elif state["settings_sha256"] != _digest(_settings(config)) or state[
+            "options_sha256"
+        ] != _digest(options):
+            status, reason = (
+                "settings_changed",
+                "Settings differ from this workspace's frozen job; choose a new job explicitly.",
+            )
+        else:
+            status, reason = (
+                "matching_job",
+                "Saved request matches; stage artifacts and continuation are checked on execution.",
+            )
+    except (FileNotFoundError, NotADirectoryError, ValueError, TypeError, KeyError) as exc:
+        status, reason = "invalid", str(exc)
+    except OSError as exc:
+        status, reason = "unknown", str(exc)
+    observation.update(status=status, reason=reason)
+    if status in {"new_job_requested", "matching_job"}:
+        return observation, []
+    code = "workspace_inspection_unknown" if status == "unknown" else f"workspace_{status}"
+    return observation, [finding(code, "unknown" if status == "unknown" else "blocker", reason)]
+
+
+def preview_preparation(
+    config: Config,
+    *,
+    captions: str = "model",
+    workspace: Path | None = None,
+    offline: bool = False,
+    max_distance: int = 8,
+    sample_size: int = 50,
+    new: bool = False,
+) -> dict:
+    """Observe local prerequisites without fetch, inference or operational writes."""
+    options = _preparation_options(captions, offline, max_distance, sample_size)
+    if type(new) is not bool:
+        raise ValueError("Choose a boolean new-job option")
+    if workspace is not None:
+        workspace = workspace.expanduser().resolve()
+        config = preparation_config(config.source, workspace, base=config)
     records = scan(config.source, config.validation)
+    workspace_observation, workspace_findings = _preview_workspace(config, workspace, options, new)
     return {
         "dry_run": True,
         "source": str(config.source),
@@ -657,6 +805,14 @@ def preview_preparation(config: Config, *, captions: str = "model") -> dict:
         "source_files_changed": False,
         "inference_performed": False,
         "caption_accuracy_established": False,
+        "readiness": inspect_readiness(
+            config,
+            records,
+            workspace=workspace,
+            options={**options, "new": new},
+            workspace_observation=workspace_observation,
+            workspace_findings=workspace_findings,
+        ),
     }
 
 
@@ -670,18 +826,11 @@ def prepare_directory(
     sample_size: int = 50,
     new: bool = False,
     progress: Callable[[str], None] | None = None,
+    on_progress: ProgressObserver | None = None,
 ) -> dict:
     workspace = workspace.expanduser().resolve()
     config = preparation_config(config.source, workspace, base=config)
-    if captions not in {"model", "existing"} or type(offline) is not bool:
-        raise ValueError("Choose model or existing captions and a boolean offline option")
-    if type(max_distance) is not int or not 0 <= max_distance <= 64:
-        raise ValueError("Similarity distance must be an integer between 0 and 64")
-    if type(sample_size) is not int or sample_size < 1:
-        raise ValueError("QA sample size must be a positive integer")
-    options = dict(
-        captions=captions, offline=offline, max_distance=max_distance, sample_size=sample_size
-    )
+    options = _preparation_options(captions, offline, max_distance, sample_size)
     workspace.mkdir(parents=True, exist_ok=True)
     try:
         with FileLock(str(_path(workspace, "prepare.lock")), timeout=0):
@@ -700,7 +849,13 @@ def prepare_directory(
                         raise PreparationRecoveryError(
                             "Preparation settings changed; use --new for a new job", "new_job"
                         )
-                    return _continue(job, state, refresh_reviews=False, progress=progress or print)
+                    return _continue(
+                        job,
+                        state,
+                        refresh_reviews=False,
+                        progress=progress or print,
+                        on_progress=on_progress,
+                    )
             job_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "-" + uuid4().hex[:8]
             job = _path(workspace, f"jobs/{job_id}")
             job.mkdir(parents=True)
@@ -734,7 +889,13 @@ def prepare_directory(
                     "job": f"jobs/{job_id}",
                 },
             )
-            return _continue(job, state, refresh_reviews=False, progress=progress or print)
+            return _continue(
+                job,
+                state,
+                refresh_reviews=False,
+                progress=progress or print,
+                on_progress=on_progress,
+            )
     except Timeout as exc:
         raise ValueError(
             "Another preparation is using this workspace; inspect dataset status"
@@ -748,6 +909,7 @@ def resume_preparation(
     expected_job_id: str | None = None,
     expected_source: Path | None = None,
     progress: Callable | None = None,
+    on_progress: ProgressObserver | None = None,
 ) -> dict:
     workspace = workspace.expanduser().resolve(strict=True)
     try:
@@ -765,7 +927,11 @@ def resume_preparation(
                     "select_current_job",
                 )
             return _continue(
-                job, state, refresh_reviews=refresh_reviews, progress=progress or print
+                job,
+                state,
+                refresh_reviews=refresh_reviews,
+                progress=progress or print,
+                on_progress=on_progress,
             )
     except Timeout as exc:
         raise ValueError(

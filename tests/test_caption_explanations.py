@@ -14,7 +14,7 @@ import pytest
 
 from image_dataset_train.caption_explanations import explain_caption
 from image_dataset_train.captions import CAPTION_FIELDS, rules_identity
-from image_dataset_train.config import CaptionConfig
+from image_dataset_train.config import CaptionConfig, config_values
 from image_dataset_train.model_bundle import Label
 from image_dataset_train.tagging import _publish
 
@@ -403,9 +403,7 @@ def test_ratings_are_evidence_only_and_rejected_as_subset_predicates(tmp_path):
     assert not tag["selected"] and not tag["observed"] and not tag["near_threshold"]
     metadata = read(run / "run.json")
     rules = CaptionConfig(subset_rules=[{"name": "rating", "all_tags": ["general"]}])
-    from dataclasses import asdict
-
-    metadata["caption_rules"] = asdict(rules)
+    metadata["caption_rules"] = config_values(rules)
     metadata["caption_rules_sha256"] = rules_identity(rules, 0.5)
     save(run / "run.json", metadata)
     with pytest.raises(ValueError, match="rating"):

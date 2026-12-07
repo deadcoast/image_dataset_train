@@ -11,7 +11,8 @@ from pathlib import Path
 
 from filelock import FileLock, Timeout
 
-from image_dataset_train.diagnostics import app_home, atomic_json
+from image_dataset_train.atomic_json import atomic_json
+from image_dataset_train.diagnostics import app_home
 from image_dataset_train.inventory import file_sha256
 from image_dataset_train.reviews import ReviewConflict
 

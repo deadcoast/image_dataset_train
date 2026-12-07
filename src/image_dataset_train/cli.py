@@ -9,8 +9,10 @@ from dataclasses import replace
 from pathlib import Path
 
 from image_dataset_train import __version__
+from image_dataset_train.commands import native_command
 from image_dataset_train.config import load_config
 from image_dataset_train.diagnostics import EventLog, app_home, failure_text
+from image_dataset_train.relationship_conflicts import RelationshipConflict
 from image_dataset_train.runs import run_scan
 
 
@@ -29,6 +31,8 @@ def build_parser() -> argparse.ArgumentParser:
     from image_dataset_train.review_batch_cli import register_commands as batch_commands
     from image_dataset_train.review_history_cli import register_commands as history_commands
     from image_dataset_train.snapshot_comparison_cli import register_commands as comparison_commands
+    from image_dataset_train.split_candidates_cli import register_commands as split_commands
+    from image_dataset_train.storage_inventory_cli import register_commands as storage_commands
 
     preparation_commands(commands)
     recovery_commands(commands)
@@ -39,6 +43,8 @@ def build_parser() -> argparse.ArgumentParser:
     restore_commands(commands)
     comparison_commands(commands)
     explain_commands(commands)
+    storage_commands(commands)
+    split_commands(commands)
     scan = commands.add_parser("scan", help="inventory, validate, and identify exact duplicates")
     scan.add_argument("--config", type=Path, default=Path("config.toml"))
     scan.add_argument(
@@ -124,9 +130,20 @@ def build_parser() -> argparse.ArgumentParser:
     export = commands.add_parser(
         "export", help="split reviewed groups and copy verified training pairs"
     )
-    export.add_argument("--groups", type=Path, required=True, help="published group snapshot")
+    export_selector = export.add_mutually_exclusive_group(required=True)
+    export_selector.add_argument("--groups", type=Path, help="published group snapshot")
+    export_selector.add_argument(
+        "--workspace", type=Path, help="saved job for an explicitly selected independent export"
+    )
+    export.add_argument("--job", help="exact saved job for workspace selection")
     export.add_argument("--captions", type=Path, help="tagging/recaption run for missing captions")
-    export.add_argument("--config", type=Path, default=Path("config.toml"))
+    export.add_argument(
+        "--config", type=Path, help="manual default: config.toml; workspace default: saved settings"
+    )
+    export.add_argument("--split-preview", type=Path, help="immutable split-preview file")
+    export.add_argument("--candidate", help="full candidate ID from the saved preview")
+    export.add_argument("--expected-preview-sha256", help="SHA256 of the exact saved preview bytes")
+    export.add_argument("--json", action="store_true", help="structured export result")
     export.add_argument(
         "--output", type=Path, help="export root; each invocation creates a snapshot"
     )
@@ -314,10 +331,20 @@ def main(argv: list[str] | None = None) -> int:
             review_batch_cli,
             review_history_cli,
             snapshot_comparison_cli,
+            split_candidates_cli,
+            storage_inventory_cli,
         )
 
         if args.command in preparation_cli.COMMANDS:
             return preparation_cli.run_command(args)
+        if args.command in split_candidates_cli.COMMANDS:
+            return split_candidates_cli.run_command(args)
+        if split_candidates_cli.selected_export_requested(args):
+            return split_candidates_cli.run_selected_export(args)
+        if args.command == "export" and args.config is None:
+            args.config = Path("config.toml")
+        if args.command in storage_inventory_cli.COMMANDS:
+            return storage_inventory_cli.run_command(args)
         if args.command in recovery_catalog_cli.COMMANDS:
             return recovery_catalog_cli.run_command(args)
         if args.command in review_batch_cli.COMMANDS:
@@ -423,7 +450,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(
                         f"{entry['source_path']}  {entry['split']}  {', '.join(entry['findings'])}"
                     )
-                    print(entry["review_commands"]["powershell"])
+                    print(native_command(entry["review_commands"]))
                     analysis = entry.get("caption_analysis") or {}
                     if analysis.get("subset_proposal"):
                         print(
@@ -666,6 +693,9 @@ def main(argv: list[str] | None = None) -> int:
                 captions_run=args.captions,
                 progress=lambda message: print(message, file=sys.stderr, flush=True),
             )
+            if args.json:
+                print(json.dumps({"run": str(directory), **summary}, ensure_ascii=False, indent=2))
+                return 0
             print(f"Verified training pairs: {directory}")
             print(
                 f"Images: {summary['images']}; groups: {summary['groups']}; "
@@ -907,6 +937,19 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 130
     except ImportError as exc:
+        print(
+            "error: "
+            + failure_text(
+                exc,
+                EventLog(app_home(), enabled=not getattr(args, "dryrun", False)),
+                action=args.command,
+            ),
+            file=sys.stderr,
+        )
+        return 2
+    except RelationshipConflict as exc:
+        if getattr(args, "json", False):
+            print(json.dumps(exc.payload(), ensure_ascii=False, indent=2))
         print(
             "error: "
             + failure_text(

@@ -7,17 +7,22 @@ import io
 import json
 import mimetypes
 import secrets
+import warnings
 import webbrowser
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from PIL import Image, ImageOps
+
 from image_dataset_train.assessments import PilotAssessment
+from image_dataset_train.atomic_json import json_error_message
 from image_dataset_train.config import Config
 from image_dataset_train.exporting import _checked, _rows, _source_bytes
 from image_dataset_train.inventory import file_sha256
 from image_dataset_train.qa import _commands, _preview, render_qa
+from image_dataset_train.relationship_conflicts import RelationshipConflict
 from image_dataset_train.review_preferences import ReviewPreferences
 from image_dataset_train.review_publication import Publication
 from image_dataset_train.reviews import (
@@ -59,7 +64,7 @@ class ReviewSession:
         self.pair_images = {}
         self.receipts = {}
 
-    def training(self):
+    def training(self, *, require_assessment=True):
         if self.data["summary"]["split_state"] != "published":
             return {"status": "not_export", "receipts": []}
         result = trainer_status(
@@ -81,7 +86,13 @@ class ReviewSession:
             str(self.config_path.resolve()),
         ]
         result["commands"] = _commands(args)
-        result["pilot_assessment"] = self.assessments.summary()
+        try:
+            result["pilot_assessment"] = self.assessments.summary()
+        except (ValueError, OSError) as exc:
+            if require_assessment:
+                raise
+            result["pilot_assessment"] = None
+            result["pilot_assessment_error"] = str(exc)
         for item in result["receipts"]:
             if item["integrity"]:
                 item["artifacts"] = {
@@ -115,6 +126,10 @@ class ReviewSession:
         return {
             **self.data,
             "session": True,
+            "qualification_report": {
+                "path": str(self.run),
+                "sha256": self.assessments.digest,
+            },
             "browsing": {
                 "report_id": self.browsing_preferences.report_id,
                 "state": browsing_state,
@@ -130,6 +145,11 @@ class ReviewSession:
             },
         }
 
+    def qualification(self, **selection):
+        from image_dataset_train.qualification_navigation import qualification_navigation
+
+        return qualification_navigation(self, **selection)
+
     def _pair(self, pair):
         pair = dict(pair)
         for side in ("left", "right"):
@@ -137,6 +157,7 @@ class ReviewSession:
             identifier = _image_key(row)
             self.pair_images[identifier] = row
             pair[f"{side}_image"] = "pair-image/" + identifier
+            pair[f"{side}_full_image"] = "pair-image/" + identifier + "?resolution=full"
         return pair
 
     def pairs(self, *, offset=0, decision="unreviewed"):
@@ -185,7 +206,9 @@ class ReviewSession:
         directory, summary = evaluate_similarity(self.config, self.similarity)
         return {"run": str(directory), **summary}
 
-    def pair_image(self, identifier):
+    def pair_image(self, identifier, *, resolution="preview"):
+        if resolution not in ("preview", "full"):
+            raise ValueError("Choose preview or full pair-image resolution")
         row = self.pair_images[identifier]
         raw = _source_bytes(
             self.assessments.source,
@@ -193,6 +216,25 @@ class ReviewSession:
             row["sha256"],
             self.config.validation.max_file_bytes,
         )
+        if resolution == "full":
+            # Decode the checked source bytes rather than a published derivative.
+            # PNG retains native oriented dimensions and alpha for pixel inspection.
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error", Image.DecompressionBombWarning)
+                    with Image.open(io.BytesIO(raw)) as image:
+                        if image.width * image.height > self.config.validation.max_decode_pixels:
+                            raise ValueError("Pair image exceeds the configured decode limit")
+                        if getattr(image, "n_frames", 1) != 1:
+                            raise ValueError("Pair inspection requires a single-frame image")
+                        oriented = ImageOps.exif_transpose(image)
+                        output = io.BytesIO()
+                        oriented.convert("RGBA").save(output, "PNG")
+                return output.getvalue(), "image/png"
+            except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+                raise ValueError("Pair image exceeds the decoder pixel limit") from exc
+            except (SyntaxError, EOFError) as exc:
+                raise ValueError("Pair image could not be decoded") from exc
         preview = io.BytesIO()
         _preview(raw, preview, self.config.validation.max_decode_pixels)
         return preview.getvalue(), "image/jpeg"
@@ -508,6 +550,20 @@ def make_server(
                     )
                 elif path == "api/training":
                     self.reply(200, selected.training())
+                elif path == "api/qualification":
+                    query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+                    if query.keys() - {"target", "token", "queue", "receipt_id"} or any(
+                        len(values) != 1 for values in query.values()
+                    ):
+                        raise ValueError("Choose one exact qualification destination")
+                    try:
+                        result = selected.qualification(
+                            **{name: values[0] for name, values in query.items()}
+                        )
+                    except ReviewConflict as exc:
+                        self.reply(409, {"error": str(exc)})
+                    else:
+                        self.reply(200, result)
                 elif path.startswith("trainer-receipt/"):
                     _, identifier, name = path.split("/", 2)
                     query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
@@ -549,7 +605,15 @@ def make_server(
                 elif path.startswith("api/review/"):
                     self.reply(200, selected.review(path.removeprefix("api/review/")))
                 elif path.startswith("pair-image/"):
-                    raw, content_type = selected.pair_image(path.removeprefix("pair-image/"))
+                    query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+                    if query.keys() - {"resolution", "retry"} or any(
+                        len(values) != 1 for values in query.values()
+                    ):
+                        raise ValueError("Choose one pair-image resolution and retry request")
+                    raw, content_type = selected.pair_image(
+                        path.removeprefix("pair-image/"),
+                        resolution=query.get("resolution", ["preview"])[0],
+                    )
                     self.reply(200, raw, content_type)
                 elif path.startswith("image/") and path.removeprefix("image/") in selected.entries:
                     raw, content_type = selected.image(path.removeprefix("image/"))
@@ -603,10 +667,12 @@ def make_server(
                 self.reply(200, result)
             except ReviewConflict as exc:
                 self.reply(409, {"error": str(exc)})
+            except RelationshipConflict as exc:
+                self.reply(400, exc.payload())
             except PermissionError as exc:
-                self.reply(403, {"error": str(exc)})
+                self.reply(403, {"error": json_error_message(exc)})
             except (ValueError, OSError, KeyError, TypeError, RuntimeError) as exc:
-                self.reply(400, {"error": str(exc)})
+                self.reply(400, {"error": json_error_message(exc)})
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True

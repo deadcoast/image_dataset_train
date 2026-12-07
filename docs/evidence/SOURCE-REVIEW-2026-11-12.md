@@ -278,3 +278,178 @@ audit; the original race observations remain historical evidence. SC02 and TM21
 remain queued. The next scheduled source batch is
 [QOL21/localized SC15](../TODO.md#publication-reconnect-ordering), with human
 acceptance separate and the existing PLAN still open.
+
+### Subsequent publication reconnect delivery — 0.21.0
+
+QOL21 and the localized SC15 publication request contract were implemented and
+qualified in [COMPLETED](COMPLETED.md#publication-reconnect-0210). The original
+controller failures above remain historical evidence from the frozen 0.17.0 audit.
+Broader SC15 remains queued. The next scheduled source batch is
+[QOL04/localized QOL15](../TODO.md#pair-keyboard-focus); required human acceptance
+and the existing PLAN stay open. No replacement IDENTIFIED cycle has begun.
+
+### Subsequent pair keyboard/focus delivery — 0.22.0
+
+QOL04 and localized QOL15 pair-review focus were implemented and qualified in
+[COMPLETED](COMPLETED.md#pair-keyboard-0220). The frozen 0.17.0 findings above remain
+historical evidence. Broader QOL15 accessibility remains queued. The next bounded
+source batch is [CF03 conflict witnesses](../TODO.md#relationship-conflict-witness),
+with broader SC08 extraction queued. Human acceptance and the current PLAN remain
+open; this is continuation of the existing workflow, not a replacement audit.
+
+### Subsequent relationship-conflict delivery — 0.23.0
+
+CF03 was implemented and qualified in
+[COMPLETED](COMPLETED.md#relationship-conflicts-0230): deterministic conflict witnesses
+with source identities and deliberate CLI/API/restore/pair recovery. Frozen 0.17.0
+findings above remain historical evidence. The next bounded source batch is
+[QOL05 pair inspection](../TODO.md#pair-image-inspection), including checked
+full-resolution delivery before actual-pixel inspection. Broader QOL15 accessibility
+and SC08 service extraction remain queued. Human acceptance and the current PLAN
+remain open; this continues the existing workflow without a replacement audit.
+
+### Subsequent full-resolution pair inspection — 0.24.0
+
+QOL05 was implemented and qualified in
+[COMPLETED](COMPLETED.md#pair-inspection-0240): native-resolution source-bound pair
+delivery, fit/100% zoom/pan, optional synchronized views and retry with identity,
+draft and conflict-recovery preservation. Frozen 0.17.0 findings above remain
+historical evidence. The next bounded source batch is
+[QOL19 qualification navigation](../TODO.md#qualification-navigation), reusing
+existing pilot, receipt and changed-snapshot review controls. Broader QOL15
+accessibility and SC08 service extraction remain queued. Human acceptance and the
+current PLAN remain open; this continues the existing workflow without a replacement audit.
+
+### Subsequent qualification navigation — 0.25.0
+
+QOL19 was implemented and qualified in
+[COMPLETED](COMPLETED.md#qualification-navigation-0250): exact pilot, receipt and
+changed-snapshot entry points reuse existing review surfaces while preserving
+identities, dirty edits and recovery. Frozen 0.17.0 findings above remain historical
+evidence. The next bounded source batch is
+[SC04 durable JSON writes](../TODO.md#durable-json-writes), reconciling the two
+writers and their failure cleanup/retention contracts. SC12, broader QOL15 and SC08
+remain queued. Human acceptance and the current PLAN remain open; this continues
+the existing workflow without a replacement audit.
+
+### Subsequent durable JSON writes — 0.26.0
+
+SC04 was implemented and qualified in [COMPLETED](COMPLETED.md#durable-json-0260):
+one shared atomic JSON implementation preserves serialized artifact contracts and
+caller ownership, synchronizes completed temporary contents before replacement,
+and preserves the original failure with bounded cleanup or explicit retention.
+Frozen 0.17.0 findings above remain historical evidence. The next bounded source
+batch is [SC12 immutable configuration](../TODO.md#immutable-configuration),
+preserving validated settings against caller aliases and nested mutation while
+retaining configuration syntax, serialization and saved identities. Broader SC05,
+SC06, QOL15 and SC08 remain queued. Human acceptance and the existing PLAN remain
+open; no replacement audit has begun.
+
+### Subsequent immutable configuration — 0.27.0
+
+SC12 was implemented and qualified in [COMPLETED](COMPLETED.md#immutable-configuration-0270):
+immutable nested settings and explicit serialization protect validated values
+against caller aliases while preserving historical settings/rules, TOML and
+deterministic identities. Frozen 0.17.0 findings above remain historical evidence.
+The next bounded source batch is [DP03 readiness preview](../TODO.md#readiness-preview),
+with read-only source/caption/model/destination checks, bounded storage evidence
+and exact next actions. Broader NF14, QOL12/QOL13, SC05/SC06, QOL15 and SC08 remain
+queued. Human acceptance and the existing PLAN remain open; no replacement audit
+has begun.
+
+### Subsequent preparation readiness — 0.28.0
+
+DP03 was implemented and qualified in [COMPLETED](COMPLETED.md#preparation-readiness-0280):
+read-only preparation preview explains source/caption/model readiness, saved-job
+and destination constraints, storage uncertainty and exact next commands.
+Frozen 0.17.0 findings above remain historical evidence. The next bounded source
+batch is [NF14 storage inventory](../TODO.md#storage-inventory), limited to explicit
+owned roots, conservative reference/accounting evidence and protected backups,
+unverified artifacts and concurrent work; cleanup is separate. QOL12/QOL13,
+SC05/SC06, QOL15 and SC08 remain queued. Human acceptance and the existing PLAN
+remain open; no replacement audit has begun.
+
+### Subsequent storage inventory — 0.29.0
+
+NF14 was implemented and qualified in [COMPLETED](COMPLETED.md#storage-inventory-0290):
+read-only owned roots, reference/protection evidence and separate storage
+measurements retain uncertainty without source traversal or cleanup. Frozen
+0.17.0 findings above remain historical evidence. The next bounded source batch
+is [QOL12 meaningful progress](../TODO.md#meaningful-progress), preserving truthful
+units, unknown totals, small-job events, cached/inferred/verified distinctions,
+interruption/resume accounting and stdout JSON. QOL13, SC05/SC06, QOL15 and SC08
+remain queued. Human acceptance and the existing PLAN remain open; no replacement
+audit has begun.
+
+### Subsequent meaningful preparation progress — 0.30.0
+
+QOL12 was implemented and qualified in [COMPLETED](COMPLETED.md#preparation-progress-0300):
+truthful structured observations, terminal small-job events and separate measured,
+verified/reused/recovered work preserve current attempt identity, recovery and
+stdout JSON. Frozen 0.17.0 findings above remain historical evidence. The next
+bounded source batch is [QOL13 copyable actions](../TODO.md#copy-actions), preserving
+exact argv/environment/shell forms and identities while adding copy controls to
+existing checked paths and commands. CF11, TM01/TM02, SC05, SC06, broader QOL15 and
+SC08 remain queued; cleanup and automatic execution remain excluded. Human
+acceptance stays separate and no replacement IDENTIFIED cycle has begun.
+
+### Subsequent exact copyable actions — 0.31.0
+
+QOL13 was implemented and qualified in [COMPLETED](COMPLETED.md#copy-actions-0310):
+shared argv/environment/shell forms and native text retain exact selectors;
+copy controls preserve drafts, unavailable states and truthful manual fallback.
+Frozen 0.17.0 findings above remain historical evidence. The next bounded source
+batch is [CF11 split diagnostics](../TODO.md#split-diagnostics), explaining the
+existing objective, search limits and structural strata without changing
+assignments. CF12/CF13, TM01/TM02, SC05, SC06, broader QOL15 and SC08 remain queued.
+Human acceptance stays separate and no replacement IDENTIFIED cycle has begun.
+
+### Subsequent split diagnostics — 0.32.0
+
+CF11 was implemented and qualified in [COMPLETED](COMPLETED.md#split-diagnostics-0320):
+additive objective/search/structural diagnostics preserve assignments, legacy
+balance and old-export replay. Reports identify saved versus unavailable evidence.
+Frozen 0.17.0 findings above remain historical evidence. The next bounded source
+batch is [CF12 split candidates](../TODO.md#split-candidates), comparing a small
+deterministic set and explicitly selecting frozen settings/assignments for a new
+export without reshuffling published outputs. CF13, TM01/TM02, SC05, SC06, broader
+QOL15 and SC08 remain queued. Human acceptance stays separate and no replacement
+IDENTIFIED cycle has begun.
+
+### Subsequent split candidate selection — 0.33.0
+
+CF12 was implemented and qualified in [COMPLETED](COMPLETED.md#split-candidates-0330):
+bounded deterministic comparison and explicit frozen selection publish a new
+independent export without search reruns or reshuffling older assignments.
+Prepared ownership and archived offline replay remain separately verified.
+Frozen 0.17.0 findings above remain historical evidence. The next bounded source
+batch is [CF14 QA distributions](../TODO.md#qa-distributions): recorded image
+geometry and caption character/word measurements, explicit missing values and
+stable outlier navigation. CF13 requires a concrete evaluated constraint need;
+CF15, TM01/TM02, SC05, SC06, broader QOL15 and SC08 remain queued. Human acceptance
+stays separate and no replacement IDENTIFIED cycle has begun.
+
+### Subsequent recorded QA distributions — 0.34.0
+
+CF14 was implemented and qualified in [COMPLETED](COMPLETED.md#qa-distributions-0340):
+recorded geometry and caption distributions retain explicit populations and
+missing values, with exact outlier navigation and preserved filters/drafts.
+Frozen 0.17.0 findings above remain historical evidence. The next bounded source
+batch is [CF15 rerun comparability](../TODO.md#rerun-comparability), extending the
+existing selected-snapshot comparison with frozen processing provenance and
+explicit unavailable evidence. CF13 still requires a concrete evaluated constraint
+need; TM01/TM02, SC05, SC06, broader QOL15 and SC08 remain queued. Human acceptance
+stays separate and no replacement IDENTIFIED cycle has begun.
+
+### Subsequent frozen rerun comparability — 0.35.0
+
+CF15 was implemented and qualified in [COMPLETED](COMPLETED.md#rerun-comparability-0350):
+eight saved contexts distinguish processing differences and availability without
+changing occurrence counters or historical receipt meaning. A metadata-only
+saved-rule enabler preserves existing label-aware validation; broader SC06 remains
+queued. Frozen 0.17.0 findings above remain historical evidence.
+The next bounded source batch is [TM01 collection benchmark](../TODO.md#collection-benchmark),
+using explicit selected workloads and existing invocation/count/cache/environment
+metrics. TM02 resource sampling stays separate, and CF13 still requires a concrete
+evaluated constraint need. Existing acceptance remains open; no replacement
+IDENTIFIED cycle has begun.

@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import shlex
 import tempfile
 from collections import Counter
 from datetime import UTC, datetime
@@ -15,23 +14,33 @@ from uuid import uuid4
 from PIL import Image, ImageOps
 
 from image_dataset_train.annotations import annotation_fields, annotation_name, annotation_summary
+from image_dataset_train.atomic_json import atomic_json
 from image_dataset_train.config import Config
-from image_dataset_train.diagnostics import atomic_json, publish_directory
+from image_dataset_train.diagnostics import publish_directory
 from image_dataset_train.execution import RunClock, processing_history, processing_report
 from image_dataset_train.exporting import (
-    _caption,
+    _caption_candidate,
+    _caption_from_candidate,
     _checked,
     _draft_analysis,
     _drafts,
     _export_drafts,
-    _load_groups,
+    _normalized_caption,
     _path,
     _published,
+    _published_value,
     _rows,
+    _snapshot_bytes,
     _source_bytes,
+    _validate_group_artifacts,
     verify_export,
 )
 from image_dataset_train.inventory import file_sha256
+from image_dataset_train.qa_distributions import (
+    build_distributions,
+    caption_observation,
+    verify_distributions,
+)
 from image_dataset_train.reporting import content_report, reconcile_counts
 from image_dataset_train.splitting import balance_report, plan_splits
 
@@ -53,6 +62,8 @@ def read_qa(run: Path) -> tuple[dict, dict]:
         "coverage": json.loads(raw["coverage.json"]),
     }
     _verify_pilot_selection(meta, data)
+    if "distributions" in data["summary"]:
+        verify_distributions(meta, data["entries"], data["summary"]["distributions"])
     return meta, data
 
 
@@ -111,8 +122,11 @@ def render_qa(data: dict) -> str:
             "qa_preferences.js",
             "qa_report.js",
             "qa_content.js",
+            "qa_distributions.js",
+            "qa_pair_inspection.js",
             "qa_workflow.js",
             "qa_training.js",
+            "qa_qualification.js",
         )
     )
     if "browsing" not in data:
@@ -166,10 +180,9 @@ def select_pilot(entries: list[dict], size: int, seed: int) -> list[str]:
 
 
 def _commands(args: list[str]) -> dict:
-    return {
-        "powershell": "& " + " ".join("'" + arg.replace("'", "''") + "'" for arg in args),
-        "posix": shlex.join(args),
-    }
+    from image_dataset_train.commands import command_value
+
+    return command_value(args)
 
 
 def _preview(raw: bytes, destination: Path | io.BytesIO, pixel_limit: int) -> tuple[int, int]:
@@ -206,6 +219,24 @@ def _findings(member: dict, caption: str, flags: list[str]) -> list[str]:
     return result
 
 
+def _capture_input(run: Path, stages: set[str]) -> tuple[dict, bytes]:
+    raw = _snapshot_bytes(run / "run.json")
+    metadata = json.loads(raw)
+    if not isinstance(metadata, dict):
+        raise ValueError("QA input run metadata must be an object")
+    return _published_value(run, metadata, stages), raw
+
+
+def _input_artifacts(run: Path, metadata: dict, names: list[str]) -> dict[str, bytes]:
+    artifacts = {name: _snapshot_bytes(_path(run, name)) for name in names}
+    if any(
+        hashlib.sha256(raw).hexdigest() != metadata.get("files", {}).get(name)
+        for name, raw in artifacts.items()
+    ):
+        raise ValueError("QA input artifact hash mismatch")
+    return artifacts
+
+
 def create_qa(
     config: Config,
     run: Path,
@@ -235,21 +266,47 @@ def create_qa(
         raise ValueError("A selection reason requires explicit pilot source paths")
     clock = RunClock()
     run = run.resolve(strict=True)
-    metadata = _published(run, {"groups", "export"})
+    metadata, input_raw = _capture_input(run, {"groups", "export"})
+    input_sha256 = hashlib.sha256(input_raw).hexdigest()
+    controls = {run / "run.json": input_sha256}
     exported = metadata["stage"] == "export"
     drafts, draft_meta = {}, None
     if exported:
         if captions_run is not None:
             raise ValueError("An export already freezes captions; omit --captions.")
         verify_export(run)
-        members = _rows((run / "manifest.jsonl").read_bytes())
-        groups = _rows((run / "provenance/groups.jsonl").read_bytes())
-        group_meta = json.loads((run / "provenance/groups-run.json").read_text(encoding="utf-8"))
-        split_plan = json.loads((run / "splits.json").read_text(encoding="utf-8"))
-        snapshot_summary = json.loads((run / "provenance/summary.json").read_text(encoding="utf-8"))
+        artifacts = _input_artifacts(
+            run,
+            metadata,
+            [
+                "manifest.jsonl",
+                "provenance/groups.jsonl",
+                "provenance/groups-run.json",
+                "splits.json",
+                "provenance/summary.json",
+            ],
+        )
+        members = _rows(artifacts["manifest.jsonl"])
+        groups = _rows(artifacts["provenance/groups.jsonl"])
+        group_meta = json.loads(artifacts["provenance/groups-run.json"])
+        split_plan = json.loads(artifacts["splits.json"])
+        snapshot_summary = json.loads(artifacts["provenance/summary.json"])
         drafts, draft_meta = _export_drafts(run, metadata)
+        controls.update(
+            {
+                run / name: metadata["files"][name]
+                for name in ("provenance/captions-run.json", "provenance/captions-manifest.jsonl")
+                if name in metadata["files"]
+            }
+        )
     else:
-        group_meta, groups, artifacts = _load_groups(run, require_reviewed=False)
+        names = ["groups.jsonl", "reviews.json", "summary.json"]
+        if metadata.get("preparation_policy"):
+            names += ["preparation.json", "base-groups.jsonl", "base-groups-run.json"]
+        artifacts = _input_artifacts(run, metadata, names)
+        group_meta, groups, artifacts = _validate_group_artifacts(
+            metadata, artifacts, require_reviewed=False
+        )
         members = [
             {**member, "group_id": group["group_id"]}
             for group in groups
@@ -260,7 +317,16 @@ def create_qa(
             config.export,
         )
         snapshot_summary = json.loads(artifacts["summary.json"])
+        if captions_run is not None:
+            caption_metadata, caption_raw = _capture_input(captions_run, {"tagging", "recaption"})
+            controls[captions_run / "run.json"] = hashlib.sha256(caption_raw).hexdigest()
+            controls[captions_run / "manifest.jsonl"] = caption_metadata["manifest_sha256"]
         drafts, draft_meta = _drafts(captions_run, group_meta)
+        if captions_run is not None and draft_meta != caption_metadata:
+            raise ValueError("QA caption input changed during capture")
+    controls.update(
+        {run / name: hashlib.sha256(raw).hexdigest() for name, raw in artifacts.items()}
+    )
     if sample_size < 1:
         raise ValueError("Pilot size must be positive")
     if pilot_source_paths is not None:
@@ -289,6 +355,7 @@ def create_qa(
             else _draft_analysis(member, drafts, draft_meta)
         )
         caption, origin, preview, width, height = "", "missing", None, None, None
+        observation = caption_observation(None, "missing")
         image_path = (
             _path(run, member["image_path"]) if exported else source / member["source_path"]
         )
@@ -319,6 +386,7 @@ def create_qa(
                 caption = member["caption"]
                 origin = member["caption_origin"]["kind"]
                 flags = member["caption_origin"].get("review_flags", [])
+                observation = caption_observation(caption, origin)
             else:
                 sidecar = None
                 if member.get("sidecar_path"):
@@ -328,9 +396,17 @@ def create_qa(
                         member["sidecar_sha256"],
                         config.validation.max_file_bytes,
                     )
-                caption, provenance = _caption(member, sidecar, drafts)
+                candidate, provenance = _caption_candidate(member, sidecar, drafts)
+                observation = caption_observation(
+                    _normalized_caption(candidate) if isinstance(candidate, str) else candidate,
+                    provenance["kind"],
+                )
+                caption, provenance = _caption_from_candidate(member, candidate, provenance)
                 origin = provenance["kind"]
                 flags = provenance.get("review_flags", [])
+        except UnicodeDecodeError as exc:
+            observation = {**caption_observation(None, "sidecar"), "state": "invalid"}
+            errors.append(f"Caption unavailable: {exc}")
         except (OSError, ValueError) as exc:
             errors.append(f"Caption unavailable: {exc}")
         findings = _findings(member, caption, flags)
@@ -373,6 +449,7 @@ def create_qa(
                 "caption_analysis": analysis,
                 "caption_characters": len(caption),
                 "caption_words": len(caption.split()),
+                "caption_observation": observation,
                 "findings": sorted(set(findings)),
                 "errors": errors,
                 "preview": preview,
@@ -394,6 +471,16 @@ def create_qa(
         )
     included = [(m["group_id"], m) for m in members if m["review_decision"] == "include"]
     balance = balance_report(included, split_plan["assignments"], split_plan["validation_ratio"])
+    balance["split_diagnostics"] = {
+        "state": "recorded" if isinstance(split_plan.get("diagnostics"), dict) else "not_recorded",
+        "source": "published_export" if exported else "group_preview",
+        "input_run_id": metadata["run_id"],
+        "algorithm": split_plan.get("algorithm"),
+        "strategy": split_plan.get("strategy"),
+        "seed": split_plan.get("seed"),
+        "validation_ratio": split_plan["validation_ratio"],
+        "diagnostics": split_plan.get("diagnostics"),
+    }
     uncovered = {
         (row["kind"], row["name"]): row
         for row in balance["strata"]
@@ -459,6 +546,12 @@ def create_qa(
         "pilot_ids": pilot,
         "pilot_selection": selection,
         "human_accepted": False,
+        "distributions": build_distributions(
+            entries,
+            input_kind=metadata["stage"],
+            input_run_id=metadata["run_id"],
+            input_run_sha256=input_sha256,
+        ),
         "reconciliation": reconcile_counts(
             groups,
             members,
@@ -509,7 +602,9 @@ def create_qa(
             "status": "completed",
             "run_id": run_id,
             "input_run": str(run),
-            "input_run_sha256": file_sha256(run / "run.json"),
+            "input_run_sha256": input_sha256,
+            "input_run_id": metadata["run_id"],
+            "input_kind": metadata["stage"],
             "config_path": str(config_path.resolve()),
             "source": str(source),
             "similarity_run": group_meta["similarity_run"],
@@ -528,6 +623,9 @@ def create_qa(
             },
         },
     )
+    for path, expected in controls.items():
+        if hashlib.sha256(_snapshot_bytes(path)).hexdigest() != expected:
+            raise ValueError(f"QA input changed during report creation: {path}")
     final = root / run_id
     publish_directory(staging, final)
     return final, summary

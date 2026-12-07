@@ -96,9 +96,26 @@ The reconciliation promoted **CF21/CF23**; they are now delivered in
 evidence. **CF24 + bounded SC06** are now delivered in
 [0.19.0](COMPLETED.md#model-rule-contract-0190); broader SC06 schema work remains
 queued. **CF22** is delivered in [0.20.0](COMPLETED.md#artifact-coherence-0200).
-**QOL21 + localized SC15** is the next scheduled TODO batch. Original source findings above
+**QOL21 + localized SC15** are delivered in
+[0.21.0](COMPLETED.md#publication-reconnect-0210); broader SC15 remains queued.
+**QOL04 + localized QOL15** are delivered in [0.22.0](COMPLETED.md#pair-keyboard-0220);
+broader QOL15 accessibility remains queued. **CF03** is delivered in [0.23.0](COMPLETED.md#relationship-conflicts-0230).
+**QOL05** is delivered in [0.24.0](COMPLETED.md#pair-inspection-0240).
+**QOL19** is delivered in [0.25.0](COMPLETED.md#qualification-navigation-0250).
+**SC04** is delivered in [0.26.0](COMPLETED.md#durable-json-0260).
+**SC12** is delivered in [0.27.0](COMPLETED.md#immutable-configuration-0270).
+**DP03** is delivered in [0.28.0](COMPLETED.md#preparation-readiness-0280).
+**NF14** is delivered in [0.29.0](COMPLETED.md#storage-inventory-0290).
+**QOL12** is delivered in [0.30.0](COMPLETED.md#preparation-progress-0300).
+**QOL13** is delivered in [0.31.0](COMPLETED.md#copy-actions-0310).
+**CF11** is delivered in [0.32.0](COMPLETED.md#split-diagnostics-0320).
+**CF12** is delivered in [0.33.0](COMPLETED.md#split-candidates-0330).
+**CF14** is delivered in [0.34.0](COMPLETED.md#qa-distributions-0340).
+**CF15** is delivered in [0.35.0](COMPLETED.md#rerun-comparability-0350).
+**TM01** is the next scheduled TODO batch, bounded to explicit workload invocations, counts, cache/environment context and existing stage metrics. TM02 remains separate; CF13 requires an evaluated constraint need. SC05, broader SC06/QOL15/SC08 and later scaling proposals remain queued. Cleanup and human acceptance stay separate.
+Original source findings above
 remain the dated rationale, not an assertion that completed CF21/CF22/CF23/CF24 or
-bounded saved-rule gaps remain in the current source.
+bounded saved-rule or publication reconnect gaps remain in the current source.
 M4 human acceptance and its M5/M6 dependencies remain open and separately attributed.
 
 ### User-directed product findings — 2026-11-09 addendum

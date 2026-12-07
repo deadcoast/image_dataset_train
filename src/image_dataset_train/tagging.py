@@ -18,6 +18,7 @@ import numpy as np
 from PIL import Image
 
 from image_dataset_train import __version__
+from image_dataset_train.atomic_json import atomic_json
 from image_dataset_train.captions import (
     CAPTION_FIELDS,
     CAPTION_VERSION,
@@ -25,17 +26,17 @@ from image_dataset_train.captions import (
     check_rules,
     rules_identity,
 )
-from image_dataset_train.config import CaptionConfig, Config, ValidationConfig
+from image_dataset_train.config import CaptionConfig, Config, ValidationConfig, config_values
 from image_dataset_train.execution import RunClock, processing_history
 from image_dataset_train.inventory import file_sha256
 from image_dataset_train.inventory_data import read_inventory
 from image_dataset_train.model_bundle import (
     MODELS,
     Label,
-    atomic_json,
     bundle_path,
     load_bundle,
 )
+from image_dataset_train.progress import ProgressObserver, observed_work
 from image_dataset_train.score_cache import ScoreCache, score_checksum
 from image_dataset_train.scored_runs import ScoredRun
 from image_dataset_train.wd_tagger import PREPROCESS_VERSION, WDTagger, prepare_image
@@ -178,7 +179,7 @@ def _publish(
             "completed_at": datetime.now(UTC).isoformat(),
             "pipeline_version": __version__,
             "caption_version": CAPTION_VERSION,
-            "caption_rules": asdict(rules),
+            "caption_rules": config_values(rules),
             "caption_rules_sha256": rules_identity(rules, default_threshold),
             "default_general_threshold": default_threshold,
             "manifest_sha256": file_sha256(pending / "manifest.jsonl"),
@@ -212,6 +213,7 @@ def _publish(
     return final
 
 
+@observed_work("tagging")
 def tag_inventory(
     config: Config,
     inventory: Path,
@@ -219,6 +221,7 @@ def tag_inventory(
     *,
     only_sources: set[str] | None = None,
     repair_cache: bool = False,
+    on_progress: ProgressObserver | None = None,
 ) -> tuple[Path, dict]:
     clock = RunClock()
     started = datetime.now(UTC).isoformat()
@@ -232,6 +235,14 @@ def tag_inventory(
     )
     check_rules(bundle.labels, config.captions)
     tagger = WDTagger(bundle, config.tagging.device)
+    work = on_progress
+    work.define("verified_images", "images")
+    work.define("cached_contents", "unique_contents")
+    work.define("inferred_contents", "unique_contents")
+    work.define("duplicate_occurrences", "images")
+    work.message(f"Providers: {', '.join(tagger.runtime['providers'])}")
+    if tagger.fallback:
+        work.message(tagger.fallback)
     if progress:
         progress(f"Providers: {', '.join(tagger.runtime['providers'])}")
         if tagger.fallback:
@@ -242,11 +253,18 @@ def tag_inventory(
     pending: dict[str, np.ndarray] = {}
     rows = []
     summary = {"inferred_images": 0, "cached_images": 0, "duplicate_score_reuse": 0}
+    verified_images = 0
+    inferred_contents = 0
 
     def flush() -> None:
+        nonlocal inferred_contents
         if not pending:
             return
         predicted = tagger.predict(np.stack(list(pending.values())))
+        # predict validates the whole returned batch. That model work is done
+        # even if publishing one of its cache entries subsequently fails.
+        inferred_contents += len(predicted)
+        work.update("inferred_contents", inferred_contents)
         for digest, vector in zip(pending, predicted, strict=True):
             cache.put(digest, vector)
             vectors[digest] = vector
@@ -277,14 +295,18 @@ def tag_inventory(
             continue
         try:
             raw = _verified_bytes(source, record, config.validation)
+            verified_images += 1
+            work.update("verified_images", verified_images)
             digest = record["sha256"]
             if digest in vectors or digest in pending:
                 summary["duplicate_score_reuse"] += 1
+                work.update("duplicate_occurrences", summary["duplicate_score_reuse"])
             else:
                 cached = cache.get(digest, repair=repair_cache)
                 if cached is not None:
                     vectors[digest] = cached
                     summary["cached_images"] += 1
+                    work.update("cached_contents", summary["cached_images"])
                 else:
                     pending[digest] = _prepare(raw, tagger.size, config.validation)
             row["decision"] = "tagged"

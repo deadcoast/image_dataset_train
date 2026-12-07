@@ -16,6 +16,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from image_dataset_train import __version__, terror
+from image_dataset_train.atomic_json import atomic_json as atomic_json
+from image_dataset_train.atomic_json import json_error_message
 
 
 def app_home() -> Path:
@@ -38,20 +40,6 @@ def redact(text: str) -> str:
         r"\1[REDACTED]",
         text,
     )
-
-
-def atomic_json(path: Path, value: object) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(prefix=".pending-", dir=path.parent)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
-            json.dump(value, stream, ensure_ascii=False, sort_keys=True, indent=2)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
 
 
 def publish_directory(source: Path, target: Path) -> None:
@@ -321,7 +309,11 @@ class EventLog:
 def failure_text(error: BaseException, log: EventLog, **context: object) -> str:
     report = log.exception(error, **context)
     diagnosis = diagnose(error)
-    lines = [f"{diagnosis.code}: {diagnosis.problem}", redact(str(error)), f"Fix: {diagnosis.fix}"]
+    lines = [
+        f"{diagnosis.code}: {diagnosis.problem}",
+        redact(json_error_message(error)),
+        f"Fix: {diagnosis.fix}",
+    ]
     if report:
         lines.append(f"Error report: {report}")
     if log.warning:

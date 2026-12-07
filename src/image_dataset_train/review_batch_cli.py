@@ -6,7 +6,9 @@ import hashlib
 import json
 from pathlib import Path
 
+from image_dataset_train.atomic_json import json_error_message
 from image_dataset_train.collection_registry import unlinked_path
+from image_dataset_train.commands import display_command
 from image_dataset_train.implementation import implementation_identity
 from image_dataset_train.review_selection import (
     Selection,
@@ -179,7 +181,7 @@ def _render(result) -> None:
     if result.get("guidance_error"):
         print("Continuation guidance unavailable: " + display(result["guidance_error"]["message"]))
     for item in result["next_commands"]:
-        print(display(item["label"]) + ": " + display(item["powershell"]))
+        print(display(item["label"]) + ": " + display_command(item, display))
 
 
 def run_command(args) -> int:
@@ -241,7 +243,10 @@ def run_command(args) -> int:
         except Exception as exc:
             result["guidance_error"] = {"type": type(exc).__name__, "message": str(exc)}
     except Exception as exc:
-        result = {"status": "failed", "error": {"type": type(exc).__name__, "message": str(exc)}}
+        result = {
+            "status": "failed",
+            "error": {"type": type(exc).__name__, "message": json_error_message(exc)},
+        }
         code = 2
     else:
         code = 0

@@ -133,7 +133,8 @@ def test_posix_terminal_uses_posix_commands_and_preserves_both_json_forms(
     rendered = capsys.readouterr().out
     for command in shown["commands"]:
         assert command["posix"] in rendered
-        assert "$env:TRAINIME_HOME" in command["powershell"]
+        assert ".EnvironmentVariables['TRAINIME_HOME']" in command["powershell"]
+        assert "$env:TRAINIME_HOME" not in command["powershell"]
     assert "$env:TRAINIME_HOME" not in rendered
     assert "& 'dataset'" not in rendered
 

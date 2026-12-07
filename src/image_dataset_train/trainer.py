@@ -11,8 +11,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from image_dataset_train.atomic_json import atomic_json
 from image_dataset_train.config import Config
-from image_dataset_train.diagnostics import atomic_json, publish_directory
+from image_dataset_train.diagnostics import publish_directory
 from image_dataset_train.exporting import verify_export
 from image_dataset_train.implementation import implementation_identity
 from image_dataset_train.inventory import file_sha256

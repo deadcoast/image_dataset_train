@@ -5,10 +5,13 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
+import stat
 import tempfile
 import tomllib
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
@@ -17,12 +20,14 @@ from PIL import Image, ImageOps
 
 from image_dataset_train import __version__
 from image_dataset_train.annotations import annotation_fields
+from image_dataset_train.atomic_json import atomic_json
 from image_dataset_train.config import Config, ExportConfig
-from image_dataset_train.diagnostics import atomic_json, publish_directory
+from image_dataset_train.diagnostics import publish_directory
 from image_dataset_train.execution import RunClock, processing_history
 from image_dataset_train.inventory import file_sha256
+from image_dataset_train.progress import ProgressObserver, observed_work
 from image_dataset_train.splitting import assign_splits as assign_splits
-from image_dataset_train.splitting import balance_report, plan_splits
+from image_dataset_train.splitting import balance_report, plan_splits, verify_split_diagnostics
 
 
 def _digest(raw: bytes) -> str:
@@ -78,6 +83,10 @@ def _checked(root: Path, name: str, digest: str) -> bytes:
 
 def _published(directory: Path, stages: set[str]) -> dict:
     metadata = _json(_path(directory, "run.json"))
+    return _published_value(directory, metadata, stages)
+
+
+def _published_value(directory: Path, metadata: dict, stages: set[str]) -> dict:
     if (
         metadata.get("stage") not in stages
         or metadata.get("schema_version") != 1
@@ -86,6 +95,84 @@ def _published(directory: Path, stages: set[str]) -> dict:
     ):
         raise ValueError(f"Expected a published {'/'.join(sorted(stages))} run")
     return metadata
+
+
+def _snapshot_bytes(path: Path) -> bytes:
+    """Capture bounded regular metadata without following lexical link ancestors."""
+    from image_dataset_train.storage_inventory_files import signature, unlinked
+
+    path = unlinked(path)
+    before = path.lstat()
+    limit = 64 * 1024 * 1024
+    if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
+        raise ValueError(f"Expected bounded regular snapshot metadata: {path}")
+    with path.open("rb") as stream:
+        if signature(before) != signature(os.fstat(stream.fileno())):
+            raise ValueError(f"Snapshot metadata changed while opening: {path}")
+        raw = stream.read(limit + 1)
+    unlinked(path)
+    if len(raw) > limit or signature(before) != signature(path.lstat()):
+        raise ValueError(f"Snapshot metadata changed while reading: {path}")
+    return raw
+
+
+@dataclass
+class GroupSnapshot:
+    directory: Path
+    metadata: dict
+    groups: list[dict]
+    artifacts: dict[str, bytes]
+    metadata_raw: bytes
+
+    def verify(self) -> None:
+        for name, raw in (*self.artifacts.items(), ("run.json", self.metadata_raw)):
+            if _snapshot_bytes(self.directory / name) != raw:
+                raise ValueError(f"Group snapshot changed during inspection: {name}")
+
+    def identity(self) -> dict:
+        return {
+            "groups_run": str(self.directory),
+            "run_sha256": _digest(self.metadata_raw),
+            "run_id": self.metadata["run_id"],
+            "source": self.metadata["source"],
+            "review_revision": self.metadata["review_revision"],
+            "files": {name: _digest(raw) for name, raw in sorted(self.artifacts.items())},
+            "preparation_policy": self.metadata.get("preparation_policy"),
+        }
+
+
+def capture_group_snapshot(directory: Path, *, allow_prepared: bool = False) -> GroupSnapshot:
+    """Read one coherent, export-eligible group snapshot without original media."""
+    from image_dataset_train.storage_inventory_files import unlinked
+
+    directory = unlinked(directory)
+    raw = _snapshot_bytes(directory / "run.json")
+    metadata = json.loads(raw)
+    if not isinstance(metadata, dict):
+        raise ValueError("Group snapshot metadata must be an object")
+    _published_value(directory, metadata, {"groups"})
+    if (
+        not isinstance(metadata.get("files"), dict)
+        or not isinstance(metadata.get("source"), str)
+        or not Path(metadata["source"]).is_absolute()
+        or not isinstance(metadata.get("run_id"), str)
+        or not metadata["run_id"]
+        or type(metadata.get("review_revision")) is not int
+        or metadata["review_revision"] < 0
+    ):
+        raise ValueError("Group snapshot lacks a valid source, run or review identity")
+    names = ["groups.jsonl", "reviews.json", "summary.json"]
+    if metadata.get("preparation_policy"):
+        names += ["preparation.json", "base-groups.jsonl", "base-groups-run.json"]
+    artifacts = {name: _snapshot_bytes(directory / name) for name in names}
+    if any(
+        _digest(data) != metadata.get("files", {}).get(name) for name, data in artifacts.items()
+    ):
+        raise ValueError("Group snapshot artifact identity mismatch")
+    _, groups, _ = _validate_group_artifacts(metadata, artifacts, allow_prepared=allow_prepared)
+    result = GroupSnapshot(directory, metadata, groups, artifacts, raw)
+    result.verify()
+    return result
 
 
 def _load_groups(
@@ -252,7 +339,8 @@ def _draft_analysis(member: dict, drafts: dict, metadata: dict | None) -> dict |
     }
 
 
-def _caption(member: dict, sidecar: bytes | None, drafts: dict) -> tuple[str, dict]:
+def _caption_candidate(member: dict, sidecar: bytes | None, drafts: dict) -> tuple[object, dict]:
+    """Resolve the existing caption precedence once, without accepting invalid text."""
     if member.get("caption_override") is not None:
         text = member["caption_override"]
         provenance = {"kind": "override", "rule_version": member.get("caption_rule_version")}
@@ -272,10 +360,22 @@ def _caption(member: dict, sidecar: bytes | None, drafts: dict) -> tuple[str, di
                 rule_version=draft["caption_version"],
                 rules_sha256=draft.get("caption_rules_sha256"),
             )
+    return text, provenance
+
+
+def _normalized_caption(text: str) -> str:
+    # Trainers commonly read only the first line; retain all words as one caption.
+    return " ".join(text.split())
+
+
+def _caption_from_candidate(member: dict, text: object, provenance: dict) -> tuple[str, dict]:
     if not isinstance(text, str) or not text.strip() or "\0" in text:
         raise ValueError(f"Missing or empty caption for {member['source_path']}; save an override.")
-    # Trainers commonly read only the first line; retain all words as one caption.
-    return " ".join(text.split()), provenance
+    return _normalized_caption(text), provenance
+
+
+def _caption(member: dict, sidecar: bytes | None, drafts: dict) -> tuple[str, dict]:
+    return _caption_from_candidate(member, *_caption_candidate(member, sidecar, drafts))
 
 
 def _adapter(split: str, settings: ExportConfig) -> str:
@@ -358,6 +458,7 @@ def _caption_for_derivative(text: str, image_transform: str) -> tuple[str, list[
     ]
 
 
+@observed_work("export")
 def export_dataset(
     config: Config,
     groups_run: Path,
@@ -365,11 +466,47 @@ def export_dataset(
     captions_run: Path | None = None,
     progress: Callable[[str], None] | None = None,
     allow_prepared: bool = False,
+    on_progress: ProgressObserver | None = None,
+    split_selection=None,
+    _selection_context=None,
 ) -> tuple[Path, dict]:
     """Copy approved occurrences into a new self-contained export, then verify before publish."""
     clock = RunClock()
-    groups_run = groups_run.resolve(strict=True)
-    meta, groups, artifacts = _load_groups(groups_run, allow_prepared=allow_prepared)
+    selected = None
+    snapshot = None
+    if split_selection is not None:
+        from image_dataset_train.split_candidates import resolve_split_selection
+        from image_dataset_train.storage_inventory_files import unlinked, within
+
+        groups_run = unlinked(groups_run)
+        snapshot = (
+            _selection_context.snapshot
+            if _selection_context is not None
+            else capture_group_snapshot(groups_run, allow_prepared=allow_prepared)
+        )
+        if snapshot.directory != groups_run:
+            raise ValueError("Selected group input differs from the guarded snapshot")
+        meta, groups, artifacts = snapshot.metadata, snapshot.groups, snapshot.artifacts
+        selected = resolve_split_selection(
+            config,
+            snapshot,
+            split_selection,
+            preparation_binding=_selection_context.binding if _selection_context else None,
+        )
+        root = unlinked(config.exports)
+        if any(
+            within(root, path) or within(path, root)
+            for path in (groups_run, split_selection.preview)
+        ):
+            raise ValueError(
+                "Selected export output must be separate from its group/preview evidence"
+            )
+        for parent in (root, *root.parents):
+            if (parent / "run.json").exists():
+                raise ValueError("Selected export output must be outside published artifacts")
+    else:
+        groups_run = groups_run.resolve(strict=True)
+        meta, groups, artifacts = _load_groups(groups_run, allow_prepared=allow_prepared)
     source = Path(meta["source"])
     if not source.is_absolute() or not source.is_dir():
         raise ValueError("Group snapshot source directory is unavailable")
@@ -383,10 +520,15 @@ def export_dataset(
         for member in group["members"]
         if member["review_decision"] == "include"
     ]
+    work = on_progress
+    work.define("written_pairs", "pairs", len(included))
+    work.define("written_payload_bytes", "bytes")
     if not included:
         raise ValueError("No included images to export")
     sizes = Counter(key for key, _ in included)
-    split_plan = plan_splits(included, config.export)
+    split_plan = (
+        selected.candidate["split_plan"] if selected else plan_splits(included, config.export)
+    )
     assignments = split_plan["assignments"]
     root.mkdir(parents=True, exist_ok=True)
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "-export-" + uuid4().hex[:8]
@@ -395,6 +537,7 @@ def export_dataset(
         (staging / split).mkdir()
     rows = []
     sidecar_snapshots = {}
+    payload_bytes = 0
     for group_id, member in sorted(included, key=lambda item: item[1]["source_path"]):
         raw = _source_bytes(
             source, member["source_path"], member["sha256"], config.validation.max_file_bytes
@@ -424,9 +567,13 @@ def export_dataset(
         image_path = _path(staging, image_name)
         with image_path.open("xb") as stream:
             stream.write(raw)
+        payload_bytes += len(raw)
+        work.update("written_payload_bytes", payload_bytes)
         caption_bytes = (caption + "\n").encode("utf-8")
         with _path(staging, caption_name).open("xb") as stream:
             stream.write(caption_bytes)
+        payload_bytes += len(caption_bytes)
+        work.update("written_payload_bytes", payload_bytes)
         rows.append(
             {
                 **member,
@@ -448,6 +595,7 @@ def export_dataset(
                 "format": image_format,
             }
         )
+        work.update("written_pairs", len(rows))
         if progress and (len(rows) % 100 == 0 or len(rows) == len(included)):
             progress(f"Copied {len(rows)}/{len(included)} image/caption pairs")
     (staging / "manifest.jsonl").write_text(
@@ -498,7 +646,15 @@ def export_dataset(
             (evidence / "sidecars" / f"{digest}.txt").write_bytes(data)
     for name, raw in artifacts.items():
         (evidence / name).write_bytes(raw)
-    atomic_json(evidence / "groups-run.json", meta)
+    if selected:
+        (evidence / "groups-run.json").write_bytes(snapshot.metadata_raw)
+        (evidence / "split-preview.json").write_bytes(selected.raw)
+        atomic_json(evidence / "split-selection.json", selected.receipt)
+        if _selection_context is not None:
+            for name, data in _selection_context.evidence.items():
+                (evidence / name).write_bytes(data)
+    else:
+        atomic_json(evidence / "groups-run.json", meta)
     if draft_meta is not None:
         atomic_json(evidence / "captions-run.json", draft_meta)
         (evidence / "captions-manifest.jsonl").write_bytes(
@@ -543,6 +699,8 @@ def export_dataset(
         "human_accepted": False,
         "catalog": catalog,
     }
+    if selected:
+        metadata["split_selection_version"] = 1
     atomic_json(staging / "run.json", metadata)
     receipt = _verify_export(staging, metadata)
     atomic_json(staging / "verification.json", receipt)
@@ -551,6 +709,10 @@ def export_dataset(
     metadata["completed_at"] = datetime.now(UTC).isoformat()
     atomic_json(staging / "run.json", metadata)
     final = root / run_id
+    if selected:
+        selected.verify_current()
+        if _selection_context is not None:
+            _selection_context.verify_current()
     publish_directory(staging, final)
     return final, summary
 
@@ -731,11 +893,66 @@ def _verify_export(directory: Path, meta: dict) -> dict:
         )
         if balance != splits["balance"] or balance["annotations"] != summary.get("annotations"):
             raise ValueError("Export annotation/balance counts do not reconcile")
+    verify_split_diagnostics([(row["group_id"], row) for row in rows], splits)
+    selected_settings = None
+    selection_names = {"provenance/split-preview.json", "provenance/split-selection.json"}
+    if meta.get("split_selection_version") is not None or selection_names & files.keys():
+        from image_dataset_train.split_candidates import verify_split_selection
+
+        if (
+            type(meta.get("split_selection_version")) is not int
+            or meta["split_selection_version"] != 1
+            or not selection_names <= files.keys()
+        ):
+            raise ValueError("Export split selection provenance is incomplete or unsupported")
+        artifacts = {
+            name: raw[f"provenance/{name}"]
+            for name in group_meta["files"]
+            if f"provenance/{name}" in raw
+        }
+        names = {"groups.jsonl", "reviews.json", "summary.json"}
+        if group_meta.get("preparation_policy"):
+            names |= {"preparation.json", "base-groups.jsonl", "base-groups-run.json"}
+        artifacts = {name: artifacts[name] for name in names}
+        if any(_digest(data) != group_meta["files"][name] for name, data in artifacts.items()):
+            raise ValueError("Selected export group evidence differs from original metadata")
+        _validate_group_artifacts(group_meta, artifacts, allow_prepared=True)
+        snapshot = GroupSnapshot(
+            Path(meta["groups_run"]),
+            group_meta,
+            groups,
+            artifacts,
+            raw["provenance/groups-run.json"],
+        )
+        selection_receipt = json.loads(raw["provenance/split-selection.json"])
+        selected_settings = verify_split_selection(
+            snapshot, raw["provenance/split-preview.json"], selection_receipt, splits
+        )
+        if selection_receipt["preparation_binding"] is not None:
+            from image_dataset_train.preparation_selection import verify_preparation_selection
+
+            verify_preparation_selection(
+                selection_receipt["preparation_binding"],
+                {
+                    name: raw[f"provenance/{name}"]
+                    for name in (
+                        "preparation-job.json",
+                        "preparation-config.toml",
+                        "preparation-collection.json",
+                    )
+                },
+                snapshot,
+                json.loads(raw["provenance/split-preview.json"])["reference_settings"],
+            )
     for split in counts:
         name = f"{split}.toml"
         if name not in files:
             raise ValueError(f"Missing trainer adapter: {name}")
         adapter = tomllib.loads(raw[name].decode("utf-8"))
+        if selected_settings is not None and adapter != tomllib.loads(
+            _adapter(split, selected_settings)
+        ):
+            raise ValueError("Trainer adapter differs from selected frozen export settings")
         if (
             adapter["general"]["caption_extension"] != ".txt"
             or adapter["datasets"][0]["subsets"][0]["image_dir"] != split

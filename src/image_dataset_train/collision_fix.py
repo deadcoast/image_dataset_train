@@ -17,7 +17,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from image_dataset_train.diagnostics import EventLog, atomic_json
+from image_dataset_train.atomic_json import atomic_json
+from image_dataset_train.diagnostics import EventLog
 from image_dataset_train.inventory import IMAGE_EXTENSIONS, _signature, _walk, file_sha256
 from image_dataset_train.repairs import RepairResult
 

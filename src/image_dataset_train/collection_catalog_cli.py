@@ -8,6 +8,8 @@ from collections import Counter
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+from image_dataset_train.commands import display_command
+
 COMMANDS = frozenset({"collections", "runs"})
 
 
@@ -145,7 +147,7 @@ def _show_runs(records):
         print(f"  Job: {_display(record.get('job_id') or 'standalone')}")
         commands = record.get("commands")
         if commands:
-            print(f"  Next: {_display(commands['powershell'])}")
+            print(f"  Next: {display_command(commands, _display)}")
 
 
 def _show_errors(errors):
@@ -185,16 +187,16 @@ def _show_overview(result):
     status = ["dataset", "status", "--collection", selector]
     if current:
         status += ["--job", current]
-    print("Inspect: " + _display(render_commands(status)["powershell"]))
+    print("Inspect: " + display_command(render_commands(status), _display))
     if current:
         resume = ["dataset", "resume", "--collection", selector, "--job", current]
-        print("Continue: " + _display(render_commands(resume)["powershell"]))
+        print("Continue: " + display_command(render_commands(resume), _display))
     runs = ["dataset", "runs", "--collection", selector, "--stage", "qa"]
-    print("QA reports: " + _display(render_commands(runs)["powershell"]))
+    print("QA reports: " + display_command(render_commands(runs), _display))
     history = ["dataset", "review-history", "list", "--collection", selector]
     if current:
         history += ["--job", current]
-    print("Review history: " + _display(render_commands(history)["powershell"]))
+    print("Review history: " + display_command(render_commands(history), _display))
     _show_errors(result["errors"])
 
 

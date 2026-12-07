@@ -34,6 +34,13 @@ The deterministic JSON records:
   Added or removed members can also change group IDs without constituting a merge.
 - Published train/validation moves and exported media transformations.
 
+New comparisons also include a separate `provenance` section for selected source
+membership/content, saved review revision/records, caption model/rules, inference
+runtime and publisher implementation. Each context has explicit equal, changed,
+unavailable or inapplicable status. The existing `changed` flag and counters still
+describe occurrence-record changes. See [rerun comparability](RERUN-COMPARABILITY.md)
+for the evidence boundaries; equal totals do not imply equivalent processing.
+
 For groups, caption changes concern saved overrides only. Effective captions and
 export splits are explicitly unavailable; missing overrides are `null`, not empty
 caption judgments. Export comparisons use the effective frozen captions, original
@@ -62,6 +69,10 @@ artifact. Existing snapshots and receipts are not overwritten.
 The receipt stores `comparison.json`, checked copies of both input `run.json`
 files, and the normalized records used for comparison. Its own `run.json` hashes
 every file and records the implementation identity. Training media are not copied.
+Schema-2 comparisons additionally retain the raw supporting metadata/manifests
+under `before-input/` and `after-input/`. Replay derives their context and normalized
+records from that captured evidence. Historical schema-1 receipts retain their
+original result without acquiring current context.
 `read_comparison()` verifies those hashes and replays the differences from the
 captured records without either input snapshot being available. This preserves
 the recorded verification and comparison evidence; rechecking original export

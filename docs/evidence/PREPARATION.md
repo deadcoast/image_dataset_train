@@ -166,7 +166,7 @@ Saved corrections can be recovered through
 review store with a new revision; it leaves existing exports and assessments intact.
 Use its printed continuation to prepare a new dataset with the restored decisions.
 
-For repeated label/subset/inclusion corrections, [bulk review](BULK-REVIEW.md)
+For repeated label/subset/inclusion corrections, [bulk review](../.agents/BULK-REVIEW.md)
 previews every explicitly selected image and saves the changes in one atomic batch.
 Its printed continuation refreshes compatible jobs or starts a new job as required.
 

@@ -22,11 +22,13 @@ from image_dataset_train.annotations import (
     annotation_summary,
     label_names,
 )
+from image_dataset_train.atomic_json import atomic_json
 from image_dataset_train.config import Config
-from image_dataset_train.diagnostics import atomic_json, publish_directory
+from image_dataset_train.diagnostics import publish_directory
 from image_dataset_train.execution import RunClock, intake_counts, processing_history
 from image_dataset_train.inventory import file_sha256
 from image_dataset_train.inventory_data import read_inventory
+from image_dataset_train.relationship_conflicts import RelationshipConflict, relationship_witness
 from image_dataset_train.review_state import (
     ELIGIBLE as ELIGIBLE,
 )
@@ -253,12 +255,7 @@ class ReviewStore:
                 state[kind][key] = record
                 _, conflicts = _groups(context, state)
                 if conflicts:
-                    first = conflicts[0]
-                    raise ValueError(
-                        f"Decision conflicts with an existing group: {first['left']} and "
-                        f"{first['right']} are marked distinct but connected by related decisions "
-                        "or identical bytes. Reset the conflicting decision to unreviewed first."
-                    )
+                    raise _relationship_conflict(context, state, kind, key, record, conflicts)
                 state["revision"] += 1
                 state["history"].append(
                     {
@@ -337,6 +334,32 @@ def _review_pairs(context: ReviewContext, state: dict):
         yield pair
     for key, pair in sorted(manual.items()):
         yield {**pair, "pair_id": key, "hamming_distance": None, "manual": True}
+
+
+def _relationship_conflict(context, state, kind, key, record, conflicts):
+    """Explain the validator's deterministic first conflict without changing its result."""
+    rows = {
+        path: row
+        for path, row in context.rows.items()
+        if row["kind"] == "image" and row["decision"] in ELIGIBLE
+    }
+    active = {
+        pair_id: pair for pair_id, pair in state["pairs"].items() if _active_pair(context, pair)
+    }
+    return RelationshipConflict(
+        relationship_witness(
+            source=str(context.source),
+            inventory_manifest_sha256=context.inventory_hash,
+            similarity_run=str(context.run),
+            revision=state["revision"],
+            rows=rows,
+            active_pairs=active,
+            distinct=min(conflicts, key=lambda pair: (pair["left"], pair["right"])),
+            attempted_kind=kind,
+            attempted_key=key,
+            attempted_record=record,
+        )
+    )
 
 
 def review_status(

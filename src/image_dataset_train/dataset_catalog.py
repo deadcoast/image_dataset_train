@@ -17,7 +17,8 @@ from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 from image_dataset_train.annotations import annotation_fields, annotation_name
-from image_dataset_train.diagnostics import atomic_json, publish_directory
+from image_dataset_train.atomic_json import atomic_json
+from image_dataset_train.diagnostics import publish_directory
 from image_dataset_train.implementation import (
     implementation_identity,
     validate_implementation_identity,

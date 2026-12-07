@@ -14,8 +14,9 @@ from uuid import uuid4
 
 from filelock import FileLock, Timeout
 
+from image_dataset_train.atomic_json import atomic_json
 from image_dataset_train.config import Config
-from image_dataset_train.diagnostics import atomic_json, publish_directory
+from image_dataset_train.diagnostics import publish_directory
 from image_dataset_train.exporting import _checked, _load_groups, _path, _published
 from image_dataset_train.implementation import implementation_identity
 from image_dataset_train.inventory import file_sha256

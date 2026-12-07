@@ -11,6 +11,7 @@ from filelock import FileLock
 from test_reviews import prepared as prepared
 
 from image_dataset_train import review_history
+from image_dataset_train.atomic_json import json_error_message
 from image_dataset_train.review_history import inspect_history, preview_restore, restore_review
 from image_dataset_train.reviews import ReviewConflict, ReviewStore, review_image, review_link
 from image_dataset_train.runs import run_scan
@@ -239,18 +240,48 @@ def test_atomic_failure_noop_and_busy_writer_preserve_history(prepared, monkeypa
     assert result["status"] == "unchanged" and result["event"] is None
     assert state(config) == before
     store = ReviewStore(config.reviews, config.source)
+    original_bytes = store.path.read_bytes()
     with FileLock(str(store.directory / "reviews.lock"), timeout=0):
         with pytest.raises(ReviewConflict, match="Another review"):
             apply(config, run, 1, before=True)
 
-    def fail(source, destination):
-        raise OSError("Synthetic atomic publication failure")
+    failure = OSError("Synthetic atomic publication failure")
 
-    monkeypatch.setattr(os, "replace", fail)
-    with pytest.raises(OSError, match="Synthetic"):
-        apply(config, run, 1, before=True)
+    def fail(source, destination):
+        raise failure
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", fail)
+        with pytest.raises(OSError, match="Synthetic") as caught:
+            apply(config, run, 1, before=True)
+    assert caught.value is failure
+    assert store.path.read_bytes() == original_bytes
     assert state(config) == before
-    assert not list(store.directory.glob(".pending-*"))
+    # Replacement may already have succeeded when an exception arrives. Keep the
+    # proposed file for inspection instead of deleting a potentially reused name.
+    retained = list(store.directory.glob(".pending-*"))
+    assert len(retained) == 1
+    pending = retained[0]
+    pending_bytes = pending.read_bytes()
+    proposed = json.loads(pending_bytes)
+    assert proposed["revision"] == before["revision"] + 1
+    assert proposed["history"][:-1] == before["history"]
+    assert proposed["history"][-1]["reviewer_kind"] == "assistant"
+    assert proposed["images"] == {}
+    message = json_error_message(caught.value)
+    assert "publication outcome is unconfirmed" in message
+    assert str(store.path) in message and str(pending) in message
+    assert "pending path left untouched" in message
+
+    result = apply(config, run, 1, before=True)
+    after = state(config)
+    assert result["status"] == "restored" and result["revision"] == 2
+    assert after["history"][:-1] == before["history"]
+    assert after["history"][-1] == result["event"]
+    assert after["history"][-1]["reviewer_kind"] == "assistant"
+    assert after["images"] == {}
+    assert list(store.directory.glob(".pending-*")) == retained
+    assert pending.read_bytes() == pending_bytes
 
 
 @pytest.mark.parametrize("damage", ["duplicate_key", "nonfinite"])

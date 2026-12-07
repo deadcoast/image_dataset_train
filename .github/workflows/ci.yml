@@ -39,6 +39,9 @@ jobs:
         run: uv run --no-sync ruff check .
       - name: Check formatting
         run: uv run --no-sync ruff format --check .
+      - name: Prepare test workspace
+        shell: bash
+        run: mkdir -p .cache
       - name: Run source tests
         run: uv run --no-sync pytest --basetemp .cache/pytest-ci --junitxml .cache/pytest-ci.xml
       - name: Build wheel and source archive

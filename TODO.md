@@ -7,7 +7,7 @@ WORKFLOW_UPSTREAM: docs/SHELVED.md
 WORKFLOW_COMPLETION: docs/COMPLETED.md
 -->
 
-Updated **2026-11-12**. Only unfinished work is tracked here. Completed steps,
+Updated **2026-11-15**. Only unfinished work is tracked here. Completed steps,
 verification results and historical qualification boundaries are in
 [docs/COMPLETED.md](docs/COMPLETED.md).
 
@@ -27,39 +27,199 @@ directories for images or repeat completed assistant review to fill a human reco
 
 ## Remaining work against the existing plan
 
+<a id="collection-benchmark"></a>
+
+### Measure explicitly selected collection work — next source batch
+
+<!-- WORKFLOW_TASK_GROUP: M2; SHELVED: docs/SHELVED.md#m2; ACTIVE_FINDINGS: TM01 -->
+
+Promoted from [TM01](docs/SHELVED.md#tm01) in
+[PLAN order](docs/PLAN.md#source-reconciliation-and-next-batch). This bounded
+source support uses the existing stage metrics to make selected workloads
+repeatable before larger storage, inference or report changes. Its M2 source
+anchor does not reopen the completed pilot checkpoint or grant acceptance.
+
+- [ ] **TM01 — record an explicit benchmark workload.** Add a small runner for
+  explicitly selected inputs and bounded existing stage invocations. Record exact
+  input/configuration/implementation identities, invocation and repetition scope,
+  item counts, relevant environment and declared versus observed cache state.
+  Preserve stage-specific validation and source protection; do not discover
+  unrelated collections, clear caches, fetch models or run unspecified stages.
+- [ ] **TM01 — retain interpretable measurements and failures.** Publish a
+  separate portable receipt connecting each invocation's success, failure or
+  interruption with its exact inputs, recorded elapsed/payload metrics and
+  available count/cache evidence. Keep completed versus partial work explicit;
+  unknown cache or resource observations remain unknown. Do not turn invocation
+  totals, generated fixtures or one host's timings into accuracy, acceptance or
+  general performance claims. Optional peak-memory/scratch sampling stays in TM02.
+- [ ] **Qualify and archive the bounded batch.** Verify deterministic workload
+  selection and identity, explicit repetitions, cache-state disclosure, preserved
+  failure/interruption evidence, portable replay and source/output separation.
+  Exercise generated source and installed command journeys with exact counts and
+  runtime provenance; preserve existing stage metric readers and user data.
+  Archive the original tasks and replenish TODO in PLAN order. TM02 and later
+  scaling proposals remain queued, CF13 still requires an evaluated constraint
+  need, and all eight existing human-acceptance task bodies remain unchanged.
+
+Dependencies: existing stage execution receipts, immutable selected artifacts,
+configuration and implementation identities, and the completed CF15 provenance
+comparison. This batch adds measurement support for CF09; it does not close CF09
+or establish representative training quality, GPU performance or human acceptance.
+
+<a id="rerun-comparability"></a>
+
+### Frozen processing context across reruns — delivered
+
+CF15 is complete in [COMPLETED](docs/COMPLETED.md#rerun-comparability-0350).
+Selected-snapshot comparisons distinguish saved context changes and gaps while
+preserving occurrence differences and historical receipt replay. See
+[rerun comparability](docs/RERUN-COMPARABILITY.md). The metadata-only saved-rule
+enabler retains label-aware validation; broader SC06 and human acceptance remain separate.
+
+<a id="qa-distributions"></a>
+
+### Recorded geometry and caption distributions — delivered
+
+CF14 is complete in [COMPLETED](docs/COMPLETED.md#qa-distributions-0340).
+Saved geometry and caption distributions have explicit populations and missing
+values, with exact outlier navigation that preserves filters, selection and
+drafts. See [QA distributions](docs/QA-DISTRIBUTIONS.md). Original tasks and
+qualification are archived; human acceptance remains separate.
+
+<a id="split-candidates"></a>
+
+### Bounded split candidates and explicit selection — delivered
+
+CF12 is complete in [COMPLETED](docs/COMPLETED.md#split-candidates-0330).
+Read-only bounded comparison and explicit snapshot/settings/assignment-bound
+selection publish a new independent export, preserving completed preparation
+jobs and older exports. See [split candidates](docs/SPLIT-CANDIDATES.md).
+Original tasks and qualification are archived; human acceptance remains separate.
+
+<a id="split-diagnostics"></a>
+
+### Split balance and search limits — delivered
+
+CF11 is complete in [COMPLETED](docs/COMPLETED.md#split-diagnostics-0320).
+Additive objective, search and structural diagnostics preserve assignments and
+older export replay, while the report identifies saved or unavailable evidence.
+See [split diagnostics](docs/SPLIT-DIAGNOSTICS.md). Original tasks and qualification
+are archived; human acceptance remains separate.
+
+<a id="copy-actions"></a>
+
+### Copyable dataset paths and exact commands — delivered
+
+QOL13 is complete in [COMPLETED](docs/COMPLETED.md#copy-actions-0310).
+Shared exact command values, native shell text and copy controls preserve selected
+identities, drafts and explicit environment scope. Clipboard failures retain a
+manual fallback. See [copy actions](docs/COPY-ACTIONS.md). Original tasks and
+qualification are archived; human acceptance remains separate.
+
+<a id="meaningful-progress"></a>
+
+### Meaningful preparation progress — delivered
+
+QOL12 is complete in [COMPLETED](docs/COMPLETED.md#preparation-progress-0300).
+Structured stage/unit observations and small-job terminal events distinguish
+measured work, durable completion, reuse and recovery while preserving stdout
+JSON and legacy callbacks. See [preparation progress](docs/PREPARATION-PROGRESS.md).
+Original tasks and qualification are archived; human acceptance remains separate.
+
+<a id="storage-inventory"></a>
+
+### Storage inventory and retention evidence — delivered
+
+NF14 is complete in [COMPLETED](docs/COMPLETED.md#storage-inventory-0290).
+Read-only owned-storage inventory separates references, protection and integrity
+from logical, physical, allocated and optional content accounting. Cleanup is
+excluded. See [storage inventory](docs/STORAGE-INVENTORY.md). Original tasks and
+qualification are archived; human acceptance remains separate.
+
+<a id="readiness-preview"></a>
+
+### Preparation readiness preview — delivered
+
+DP03 is complete in [COMPLETED](docs/COMPLETED.md#preparation-readiness-0280).
+Read-only preview explains source/caption/model readiness, saved-job and
+destination constraints, measured/estimated/unknown storage and exact commands.
+See [preparation readiness](docs/PREPARATION-READINESS.md). Original tasks and
+qualification are archived; human acceptance remains separate.
+
+<a id="immutable-configuration"></a>
+
+### Immutable validated configuration — delivered
+
+SC12 is complete in [COMPLETED](docs/COMPLETED.md#immutable-configuration-0270).
+Validated nested settings resist caller aliases and direct collection mutation;
+explicit serialization preserves historical settings, rules and deterministic
+identities. See [immutable configuration](docs/IMMUTABLE-CONFIGURATION.md).
+Original tasks and qualification are archived; human acceptance remains separate.
+
+<a id="durable-json-writes"></a>
+
+### Durable JSON writes — delivered
+
+SC04 is complete in [COMPLETED](docs/COMPLETED.md#durable-json-0260).
+One writer preserves serialized contracts, synchronizes completed temporary files,
+and preserves previous destinations on failures before replacement. Caught errors
+after replacement begins leave the pending path untouched and report an unconfirmed
+outcome for inspection before retry.
+See [durable JSON writes](docs/DURABLE-JSON.md). Original tasks and qualification
+are archived; human acceptance remains separate and open.
+
+<a id="qualification-navigation"></a>
+
+### Qualification navigation — delivered
+
+QOL19 is complete in [COMPLETED](docs/COMPLETED.md#qualification-navigation-0250).
+Exact pilot, receipt and changed-snapshot navigation reuses existing review views
+while preserving identities, drafts and separately attributed human acceptance.
+See [qualification navigation](docs/QUALIFICATION-NAVIGATION.md). Original tasks
+and qualification are archived; broader QOL15 and SC08 remain queued.
+
+<a id="pair-image-inspection"></a>
+
+### Full-resolution pair inspection — delivered
+
+QOL05 is complete in [COMPLETED](docs/COMPLETED.md#pair-inspection-0240).
+Checked native-resolution pair pixels, fit/100% zoom/pan and optional synchronized
+views preserve source identity, unsaved edits and existing conflict recovery.
+See [pair inspection](docs/PAIR-INSPECTION.md). Original tasks and qualification
+are archived. Human acceptance stays separate; broader QOL15 and SC08 remain queued.
+
+<a id="relationship-conflict-witness"></a>
+
+### Relationship-conflict explanations — delivered
+
+CF03 is complete in [COMPLETED](docs/COMPLETED.md#relationship-conflicts-0230).
+Deterministic source/hash-bound witnesses explain the disputed distinct pair and
+its exact/related path through CLI/API, guarded restore and pair-review recovery.
+Rejected drafts survive; saved-edge inspection requires deliberate discard and a
+successful read. See [relationship conflict recovery](docs/RELATIONSHIP-CONFLICTS.md).
+Original tasks and qualification are archived. Human acceptance stays separate.
+
+<a id="pair-keyboard-focus"></a>
+
+### Pair-review keyboard actions and focus — delivered
+
+QOL04 and localized QOL15 pair-review focus are complete in
+[COMPLETED](docs/COMPLETED.md#pair-keyboard-0220). Guarded keyboard navigation and
+save-and-next preserve queue identity and edits, with explicit focus and truthful
+conflict/reload recovery. Original tasks and qualification are archived; see
+[the pair-review guide](docs/PAIR-REVIEW.md). Broader QOL15 accessibility work
+remains queued. Human acceptance stays separate and open.
+
 <a id="publication-reconnect-ordering"></a>
 
-### Publication reconnect and response ordering — next source batch
+### Publication reconnect and response ordering — delivered
 
-<!-- WORKFLOW_TASK_GROUP: M4; SHELVED: docs/SHELVED.md#m4; ACTIVE_FINDINGS: QOL21,SC15 -->
-
-Promoted from [QOL21](docs/SHELVED.md#qol21) and the localized
-[SC15 request-handling scope](docs/SHELVED.md#sc15) after CF22 delivery, following
-[PLAN's order](docs/PLAN.md#source-reconciliation-and-next-batch). This batch is
-scheduled, not implemented. Preserve durable publication jobs, settings, exact
-revision guards and saved evidence. Human acceptance remains separate.
-
-- [ ] **QOL21 — keep publication reconnect reachable.** Keep explicit refresh or
-  reconnect available independently of disabled publication mutation controls.
-  Recover after failed initial load, polling failure and a restored local server;
-  preserve unsaved settings, job identity, output links and actionable diagnostics.
-  Reconnecting must not start or duplicate a publication.
-- [ ] **QOL21 + localized SC15 — order publication responses.** Fence overlapping
-  load/start/poll responses and timers so a delayed success or error cannot replace
-  newer readiness, settings or job state. Preserve backend locking, exact revision
-  conflicts and existing restart/resume semantics. Limit shared request handling
-  to this publication flow; broader SC15 panel abstraction remains queued.
-- [ ] **Qualify and archive the bounded batch.** Reproduce the retained controller
-  failures, then test delayed/reordered success and error responses, repeated
-  reconnect, saved settings and durable job restoration. Verify installed browser
-  offline/restored-server flow and source/evidence preservation. Run focused/full
-  regressions and relevant installed checks, record exact identity and limits in
-  COMPLETED, reconcile QOL21 and the bounded SC15 portion, then replenish TODO.
-
-Dependencies: existing publication backend, state/revision contracts and the
-[source review](docs/SOURCE-REVIEW-2026-11-12.md#qol21). No duplicate-publication
-backend defect was demonstrated. Reassess QOL04/QOL15 review effectiveness next
-in PLAN order. Required M4–M6 acceptance tasks below remain unchanged.
+QOL21 and the localized SC15 publication flow are complete in
+[COMPLETED](docs/COMPLETED.md#publication-reconnect-0210). Reconnect remains reachable,
+delayed replies cannot replace newer state, and draft settings and durable outputs
+survive read failures. Original tasks and evidence are archived; see
+[the recovery guide](docs/PUBLICATION-RECOVERY.md). Broader SC15 request abstraction
+remains queued. Human acceptance stays separate and open.
 
 <a id="artifact-snapshot-coherence"></a>
 
@@ -143,7 +303,7 @@ The promoted NF11/QOL06 continuation is complete in
 [COMPLETED](docs/COMPLETED.md#bulk-review-0120). `dataset review-batch` previews every
 explicitly selected member and saves reviewed annotation/inclusion changes in one
 atomic attributed batch. Captions, prior history and published artifacts survive.
-Use [the bulk-review guide](docs/BULK-REVIEW.md). Original tasks and verification
+Use [the bulk-review guide](.agents/BULK-REVIEW.md). Original tasks and verification
 are archived; M4–M6 human acceptance remains separate.
 
 ### Review-history recovery — delivered

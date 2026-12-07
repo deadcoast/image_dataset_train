@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from image_dataset_train.atomic_json import json_error_message
+from image_dataset_train.commands import display_command
 from image_dataset_train.implementation import implementation_identity
+from image_dataset_train.relationship_conflicts import RelationshipConflict
 from image_dataset_train.review_selection import (
     Selection,
     add_selection_arguments,
@@ -326,7 +329,7 @@ def _render(result: dict) -> None:
     if result.get("guidance_error"):
         print("Continuation guidance unavailable: " + _display(result["guidance_error"]["message"]))
     for command in result["next_commands"]:
-        print(_display(command["label"]) + ": " + _display(command["powershell"]))
+        print(_display(command["label"]) + ": " + display_command(command, _display))
 
 
 def run_command(args) -> int:
@@ -446,7 +449,12 @@ def run_command(args) -> int:
             result["guidance_error"] = {"type": type(exc).__name__, "message": str(exc)}
     except Exception as exc:
         # Inspection failures and rejected restores must not create application logs.
-        result = {"status": "failed", "error": {"type": type(exc).__name__, "message": str(exc)}}
+        result = {
+            "status": "failed",
+            "error": {"type": type(exc).__name__, "message": json_error_message(exc)},
+        }
+        if isinstance(exc, RelationshipConflict):
+            result["relationship_conflict"] = exc.payload()["relationship_conflict"]
         code = 2
     else:
         code = 0

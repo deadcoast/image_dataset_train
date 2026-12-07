@@ -2,7 +2,7 @@
 
 import copy
 import json
-from dataclasses import asdict, replace
+from dataclasses import replace
 
 import pytest
 from test_label_evaluation import evaluation_pilot as evaluation_pilot
@@ -10,7 +10,7 @@ from test_label_review_ui import changes, reveal
 
 from image_dataset_train.caption_explanations import explain_caption
 from image_dataset_train.captions import CAPTION_VERSION, rules_identity
-from image_dataset_train.config import CaptionConfig, SubsetRule
+from image_dataset_train.config import CaptionConfig, SubsetRule, config_values
 from image_dataset_train.label_review_ui import LabelReviewSession
 from image_dataset_train.model_bundle import Label
 from image_dataset_train.saved_caption_rules import (
@@ -30,7 +30,7 @@ def metadata(rules=None, default=0.5):
     )
     return {
         "caption_version": CAPTION_VERSION,
-        "caption_rules": asdict(rules),
+        "caption_rules": config_values(rules),
         "default_general_threshold": default,
         "caption_rules_sha256": rules_identity(rules, default),
     }
@@ -40,13 +40,13 @@ def test_complete_rules_preserve_publisher_order_duplicates_and_saved_default():
     saved = metadata()
     before = copy.deepcopy(saved)
     resolved = resolve_saved_caption_rules(saved, LABELS)
-    assert asdict(resolved.rules) == saved["caption_rules"]
+    assert config_values(resolved.rules) == saved["caption_rules"]
     assert resolved.thresholds(LABELS[:2]) == {"blue_hair": 0.5, "character": 0.85}
     assert resolved.rules_sha256 == saved["caption_rules_sha256"]
     assert resolved.caption_version == CAPTION_VERSION
     assert saved == before
     saved["caption_rules"]["drop_tags"].clear()
-    assert resolved.rules.drop_tags == before["caption_rules"]["drop_tags"]
+    assert list(resolved.rules.drop_tags) == before["caption_rules"]["drop_tags"]
 
 
 @pytest.mark.parametrize("field", list(metadata()))

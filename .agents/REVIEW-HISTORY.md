@@ -42,7 +42,7 @@ state immediately before it, including removing a record created by a first edit
 Absence is distinct from explicitly reviewed empty labels or an unassigned subset.
 Use the same mechanism to reverse a previous restore.
 
-[Bulk review](BULK-REVIEW.md) saves linked per-image events in one atomic batch.
+[Bulk review](../.agents/BULK-REVIEW.md) saves linked per-image events in one atomic batch.
 Restoring one member changes only that image; it does not reverse the entire batch.
 
 The preview compares the entire target record with its proposed replacement. It

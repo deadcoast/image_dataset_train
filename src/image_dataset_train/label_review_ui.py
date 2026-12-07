@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from PIL import Image, ImageOps
 
+from image_dataset_train.atomic_json import json_error_message
 from image_dataset_train.config import Config
 from image_dataset_train.exporting import _path, _source_bytes
 from image_dataset_train.label_workspace import LabelWorkspace, _text
@@ -286,9 +287,9 @@ def make_label_server(
             except ReviewConflict as exc:
                 self.reply(409, {"error": str(exc)})
             except PermissionError as exc:
-                self.reply(403, {"error": str(exc)})
+                self.reply(403, {"error": json_error_message(exc)})
             except (ValueError, OSError, KeyError, TypeError, RuntimeError) as exc:
-                self.reply(400, {"error": str(exc)})
+                self.reply(400, {"error": json_error_message(exc)})
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True

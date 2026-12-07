@@ -5,8 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shlex
 from pathlib import Path
+
+from image_dataset_train.commands import command_value, native_command
 
 COMMANDS = frozenset({"recovery"})
 
@@ -50,23 +51,7 @@ def _powershell_argument(value):
 
 
 def _command(argv, *, environment=None, label=None, scope=None):
-    argv = [str(argument) for argument in argv]
-    environment = dict(environment or {})
-    ps_prefix = [
-        f"$env:{key} = {_powershell_argument(value)}" for key, value in environment.items()
-    ]
-    posix_prefix = [f"{key}={shlex.quote(str(value))}" for key, value in environment.items()]
-    result = {
-        "argv": argv,
-        "environment": environment,
-        "powershell": "\n".join([*ps_prefix, "& " + " ".join(map(_powershell_argument, argv))]),
-        "posix": " ".join([*posix_prefix, shlex.join(argv)]),
-    }
-    if label is not None:
-        result["label"] = label
-    if scope is not None:
-        result["scope"] = scope
-    return result
+    return command_value(argv, environment=environment, label=label, scope=scope)
 
 
 def browse_command(home: Path, source: Path | None = None) -> dict:
@@ -208,12 +193,9 @@ def _print_show(record):
     for command in record["commands"]:
         print()
         print(command["label"] + ": " + command["scope"])
-        if _shell() == "powershell":
-            for key, value in command["environment"].items():
-                print(f"$env:{key} = " + _display(_powershell_argument(value)))
-            print(_display(_command(command["argv"])["powershell"]))
-        else:
-            print(_display(command["posix"]))
+        text = native_command(command, platform="nt" if _shell() == "powershell" else "posix")
+        for line in text.splitlines():
+            print(_display(line))
 
 
 def run_command(args) -> int:

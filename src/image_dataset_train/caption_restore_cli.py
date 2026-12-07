@@ -6,6 +6,7 @@ import json
 import sys
 from pathlib import Path
 
+from image_dataset_train.atomic_json import json_error_message
 from image_dataset_train.caption_restore import restore_captions
 
 COMMANDS = frozenset({"restore-captions"})
@@ -48,11 +49,12 @@ def run_command(args) -> int:
         return 130
     except Exception as exc:
         # A rejected preview/selection must not create application error logs.
-        error = {"status": "failed", "error": {"type": type(exc).__name__, "message": str(exc)}}
+        message = json_error_message(exc)
+        error = {"status": "failed", "error": {"type": type(exc).__name__, "message": message}}
         if args.json:
             print(json.dumps(error, ensure_ascii=False, indent=2))
         else:
-            print(f"Caption restoration failed: {exc}", file=sys.stderr)
+            print(f"Caption restoration failed: {message}", file=sys.stderr)
         return 2
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))

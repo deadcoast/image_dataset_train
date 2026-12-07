@@ -25,6 +25,7 @@ from uuid import uuid4
 from filelock import FileLock, Timeout
 
 from image_dataset_train import terror
+from image_dataset_train.atomic_json import atomic_json
 from image_dataset_train.config import Config, ValidationConfig
 from image_dataset_train.diagnostics import EventLog, diagnose
 from image_dataset_train.inventory import (
@@ -35,7 +36,7 @@ from image_dataset_train.inventory import (
     file_sha256,
     scan,
 )
-from image_dataset_train.model_bundle import atomic_json, bundle_path, fetch_bundle
+from image_dataset_train.model_bundle import bundle_path, fetch_bundle
 from image_dataset_train.preferences import image_directory
 from image_dataset_train.repairs import RepairBatch, dispatch, pending_fixes
 from image_dataset_train.runs import publish_scan

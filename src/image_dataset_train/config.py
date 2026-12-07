@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import math
 import tomllib
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, fields
 from pathlib import Path
+from types import MappingProxyType
 
 from image_dataset_train.annotations import annotation_name
 
@@ -15,22 +17,29 @@ def _probability(value: object, name: str) -> None:
         raise ValueError(f"{name} must be a finite number between 0 and 1")
 
 
+def _array(value: object, message: str) -> tuple:
+    """Capture an ordered input before validating or retaining its contents."""
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(message)
+    return tuple(value)
+
+
 @dataclass(frozen=True)
 class SubsetRule:
     name: str
-    all_tags: list[str] = field(default_factory=list)
-    any_tags: list[str] = field(default_factory=list)
-    none_tags: list[str] = field(default_factory=list)
-    expect_tags: list[str] = field(default_factory=list)
+    all_tags: Sequence[str] = field(default_factory=tuple)
+    any_tags: Sequence[str] = field(default_factory=tuple)
+    none_tags: Sequence[str] = field(default_factory=tuple)
+    expect_tags: Sequence[str] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "name", annotation_name(self.name))
         for name in ("all_tags", "any_tags", "none_tags", "expect_tags"):
-            values = getattr(self, name)
-            if not isinstance(values, list) or any(
-                not isinstance(value, str) or not value.strip() for value in values
-            ):
-                raise ValueError(f"subset_rules.{name} must be an array of raw tag names")
+            message = f"subset_rules.{name} must be an array of raw tag names"
+            values = _array(getattr(self, name), message)
+            if any(not isinstance(value, str) or not value.strip() for value in values):
+                raise ValueError(message)
+            object.__setattr__(self, name, values)
         if not self.all_tags and not self.any_tags:
             raise ValueError("Subset rules require all_tags or any_tags")
         if set(self.all_tags) & set(self.none_tags):
@@ -52,11 +61,11 @@ class CaptionConfig:
     character_threshold: float = 0.85
     keep_characters: bool = False
     uncertainty_margin: float = 0.05
-    drop_tags: list[str] = field(default_factory=list)
-    tag_thresholds: dict[str, float] = field(default_factory=dict)
+    drop_tags: Sequence[str] = field(default_factory=tuple)
+    tag_thresholds: Mapping[str, float] = field(default_factory=dict)
     trigger: str = ""
-    force_tags: list[str] = field(default_factory=list)
-    subset_rules: list[SubsetRule] = field(default_factory=list)
+    force_tags: Sequence[str] = field(default_factory=tuple)
+    subset_rules: Sequence[SubsetRule] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
         if self.general_threshold is not None:
@@ -65,37 +74,42 @@ class CaptionConfig:
         _probability(self.uncertainty_margin, "uncertainty_margin")
         if type(self.keep_characters) is not bool:
             raise ValueError("keep_characters must be boolean")
-        if not isinstance(self.drop_tags, list) or not all(
-            isinstance(tag, str) and tag.strip() for tag in self.drop_tags
-        ):
-            raise ValueError("drop_tags must be an array of nonempty raw tag names")
-        if not isinstance(self.tag_thresholds, dict):
+        message = "drop_tags must be an array of nonempty raw tag names"
+        drop_tags = _array(self.drop_tags, message)
+        if not all(isinstance(tag, str) and tag.strip() for tag in drop_tags):
+            raise ValueError(message)
+        object.__setattr__(self, "drop_tags", drop_tags)
+        if not isinstance(self.tag_thresholds, Mapping):
             raise ValueError("tag_thresholds must be a table")
-        for tag, value in self.tag_thresholds.items():
+        thresholds = dict(self.tag_thresholds)
+        for tag, value in thresholds.items():
             if not isinstance(tag, str) or not tag.strip():
                 raise ValueError("tag_thresholds keys must be raw tag names")
             _probability(value, f"tag_thresholds.{tag}")
+        object.__setattr__(self, "tag_thresholds", MappingProxyType(thresholds))
         object.__setattr__(self, "trigger", _caption_phrase(self.trigger, "trigger", empty=True))
-        if not isinstance(self.force_tags, list):
-            raise ValueError("force_tags must be an array of caption phrases")
+        force_tags = _array(self.force_tags, "force_tags must be an array of caption phrases")
         object.__setattr__(
-            self, "force_tags", [_caption_phrase(value, "force_tags") for value in self.force_tags]
+            self, "force_tags", tuple(_caption_phrase(value, "force_tags") for value in force_tags)
         )
-        if not isinstance(self.subset_rules, list):
-            raise ValueError("subset_rules must be an array of tables")
+        subset_rules = _array(self.subset_rules, "subset_rules must be an array of tables")
         rules = []
-        for rule in self.subset_rules:
-            if isinstance(rule, dict):
-                _table(rule, "subset_rules", set(SubsetRule.__dataclass_fields__))
-                if "name" not in rule:
+        for rule in subset_rules:
+            if isinstance(rule, Mapping):
+                values = dict(rule)
+                _table(values, "subset_rules", set(SubsetRule.__dataclass_fields__))
+                if "name" not in values:
                     raise ValueError("Each subset rule needs a name")
-                rule = SubsetRule(**rule)
-            if not isinstance(rule, SubsetRule):
+            elif isinstance(rule, SubsetRule):
+                values = {item.name: getattr(rule, item.name) for item in fields(SubsetRule)}
+            else:
                 raise ValueError("subset_rules must contain rule tables")
-            rules.append(rule)
+            # Reconstruct a rule value so even an existing instance is validated
+            # into this configuration's immutable representation.
+            rules.append(SubsetRule(**values))
         if len({rule.name for rule in rules}) != len(rules):
             raise ValueError("Subset rule names must be unique")
-        object.__setattr__(self, "subset_rules", rules)
+        object.__setattr__(self, "subset_rules", tuple(rules))
 
 
 @dataclass(frozen=True)
@@ -165,6 +179,46 @@ class Config:
     reviews: Path = Path("data/reviews")
     exports: Path = Path("data/exports")
     export: ExportConfig = field(default_factory=ExportConfig)
+
+    def __post_init__(self) -> None:
+        # A root configuration must retain validated settings values, not mutable
+        # dictionaries that a later serializer could silently accept as settings.
+        for name, expected in (
+            ("validation", ValidationConfig),
+            ("tagging", TaggingConfig),
+            ("captions", CaptionConfig),
+            ("export", ExportConfig),
+        ):
+            if not isinstance(getattr(self, name), expected):
+                raise ValueError(f"{name} must be a {expected.__name__} instance")
+
+
+_CONFIG_TYPES = (Config, ValidationConfig, TaggingConfig, CaptionConfig, SubsetRule, ExportConfig)
+
+
+def config_values(
+    config: Config | ValidationConfig | TaggingConfig | CaptionConfig | SubsetRule | ExportConfig,
+) -> dict:
+    """Return detached configuration values for saved JSON/TOML and stable hashes.
+
+    Collection storage is immutable; serialization deliberately retains the existing
+    dictionary/list shape, field order, scalar types and Path values. Callers may
+    edit this result before constructing and validating a separate configuration.
+    Unlike dataclasses.asdict, this understands the copied read-only mappings.
+    """
+    if not isinstance(config, _CONFIG_TYPES):
+        raise TypeError("config_values requires a configuration value")
+
+    def detached(value):
+        if isinstance(value, _CONFIG_TYPES):
+            return {item.name: detached(getattr(value, item.name)) for item in fields(value)}
+        if isinstance(value, Mapping):
+            return {key: detached(item) for key, item in value.items()}
+        if isinstance(value, (tuple, list)):
+            return [detached(item) for item in value]
+        return value
+
+    return detached(config)
 
 
 def _table(value: object, name: str, allowed: set[str]) -> dict:

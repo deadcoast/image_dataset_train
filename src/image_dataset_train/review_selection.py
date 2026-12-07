@@ -241,10 +241,9 @@ def display(value) -> str:
 
 
 def command(label, argv):
-    from image_dataset_train.qa import _commands
+    from image_dataset_train.commands import command_value
 
-    values = [str(value) for value in argv]
-    return {"label": label, "argv": values, **_commands(values)}
+    return command_value(argv, label=label)
 
 
 def selection_args(selected: Selection) -> list[str]:

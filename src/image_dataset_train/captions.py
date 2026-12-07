@@ -6,12 +6,13 @@ import hashlib
 import json
 import re
 from dataclasses import asdict
+from typing import TYPE_CHECKING
 
-import numpy as np
-
-from image_dataset_train.config import CaptionConfig
+from image_dataset_train.config import CaptionConfig, config_values
 from image_dataset_train.model_bundle import Label
-from image_dataset_train.score_validation import validate_scores
+
+if TYPE_CHECKING:
+    import numpy as np
 
 # Preserve underscores in emoticons; all other conversion is only for rendered text.
 KAOMOJI = {
@@ -56,7 +57,7 @@ CAPTION_FIELDS = (
 def rules_identity(rules: CaptionConfig, default_threshold: float) -> str:
     policy = {
         "version": CAPTION_VERSION,
-        "rules": asdict(rules),
+        "rules": config_values(rules),
         "default_general_threshold": default_threshold,
     }
     return hashlib.sha256(
@@ -121,24 +122,24 @@ def _subset_proposal(
                     "name": rule.name,
                     "matched": matched,
                     "all_tags": {
-                        "required": rule.all_tags,
+                        "required": list(rule.all_tags),
                         "present": sorted(set(rule.all_tags) & names),
                         "missing": sorted(set(rule.all_tags) - names),
                         "passed": all_match,
                     },
                     "any_tags": {
-                        "required": rule.any_tags,
+                        "required": list(rule.any_tags),
                         "present": sorted(set(rule.any_tags) & names),
                         "missing": sorted(set(rule.any_tags) - names),
                         "passed": any_match,
                     },
                     "none_tags": {
-                        "forbidden": rule.none_tags,
+                        "forbidden": list(rule.none_tags),
                         "present": sorted(set(rule.none_tags) & names),
                         "passed": none_match,
                     },
                     "expect_tags": {
-                        "expected": rule.expect_tags,
+                        "expected": list(rule.expect_tags),
                         "present": sorted(set(rule.expect_tags) & names),
                         "missing": sorted(set(rule.expect_tags) - names),
                         "applies": matched,
@@ -170,6 +171,8 @@ def caption_record(
     trace: dict | None = None,
 ) -> dict:
     """Render one caption; optional derived trace follows these same decisions."""
+    from image_dataset_train.score_validation import validate_scores
+
     validate_scores(scores, len(labels))
     if trace is not None:
         trace.clear()
@@ -284,7 +287,7 @@ def caption_record(
         "observed_tags": observed,
         "composition": composition,
         "subset_proposal": proposal,
-        "caption_additions": {"trigger": rules.trigger, "force_tags": rules.force_tags},
+        "caption_additions": {"trigger": rules.trigger, "force_tags": list(rules.force_tags)},
         "caption_version": CAPTION_VERSION,
         "caption_rules_sha256": rules_identity(rules, default_threshold),
         "ratings": ratings,

@@ -14,8 +14,8 @@ from uuid import uuid4
 
 from filelock import FileLock, Timeout
 
+from image_dataset_train.atomic_json import atomic_json, json_error_message
 from image_dataset_train.config import ExportConfig
-from image_dataset_train.diagnostics import atomic_json
 from image_dataset_train.exporting import (
     _adapter,
     _checked,
@@ -554,9 +554,9 @@ class Publication:
         except Exception as exc:
             self.update(
                 status="failed",
-                message=str(exc),
+                message=json_error_message(exc),
                 finished_at=_now(),
-                error={"type": type(exc).__name__, "message": str(exc)},
+                error={"type": type(exc).__name__, "message": json_error_message(exc)},
             )
         finally:
             self.process_lock.release()

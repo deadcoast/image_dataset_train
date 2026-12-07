@@ -18,6 +18,1715 @@ milestone; later entries may supersede them. Generated fixtures, model execution
 trainer import and human acceptance remain distinct. Evidence paths in code spans
 are relative to the repository root unless an absolute location is specified.
 
+<a id="rerun-comparability-0350"></a>
+
+## Explain frozen processing context across reruns — 0.35.0 — 2026-11-15
+
+Completed **CF15** in the existing NF06 selected-snapshot comparison. Eight
+separate contexts explain captured source occurrences, unique source contents,
+saved review revision and records, selected caption model, original inference
+runtime, saved caption rules and the snapshot publisher implementation. Each
+context distinguishes equal, changed, unavailable and inapplicable evidence.
+Equal totals and different invocation IDs do not establish equivalent processing
+or a proven semantic change. See [rerun comparability](RERUN-COMPARABILITY.md).
+
+Existing occurrence counters, caption/annotation/group/media/split differences
+and their occurrence-only changed flag retain their meanings. New schema-2
+receipts carry the exact supporting metadata needed for offline reconstruction;
+historical five-artifact schema-1 receipts replay without enrichment. Captured
+control bytes and their nested identities are reconciled, and observations are
+rechecked before return/publication. This verifies internal evidence consistency,
+not authenticity or unarchived media. No original source scan, current model,
+configuration, score-cache read, split search or inference is introduced.
+
+The bounded supporting enabler adds metadata-only validation through the shared
+saved-caption rule contract, because exports omit the original vocabulary.
+Recorded grammar, defaults and digests remain checked; vocabulary is explicitly
+unvalidated in that path. Existing label-aware validation and its error ordering
+remain intact. Deferred numerical imports keep this read-only path usable in the
+base installation. Broader SC06 remains queued.
+
+The existing command displays exact before/after identities and the eight context
+statuses separately from occurrence changes. JSON preserves the service result;
+differences remain successful data. No universal comparable/winner verdict or
+new browser surface is added.
+
+### Original scheduled tasks, completed
+
+- [x] **CF15 — compare frozen processing provenance.** Extend the existing
+  same-kind group/export comparison with source-content identity, review
+  revision and recorded model/runtime/caption-rule context from each selected
+  snapshot. Distinguish equal, changed, unavailable and inapplicable evidence
+  explicitly. Equal totals, changed run IDs or missing fields must not imply
+  equivalent processing or a proven change. Use captured provenance without
+  reopening source media, rerunning models or consulting current configuration.
+- [x] **CF15 — explain comparability in the existing comparison workflow.**
+  Present the bounded provenance comparison with the existing occurrence-level
+  differences and saved before/after identities. Preserve the NF06 command and
+  portable receipt workflow, exact selected snapshots and source-offline replay.
+  Historical receipts retain their original meaning and show unavailable
+  provenance rather than acquiring measurements from current state. No automatic
+  winner, dataset edits, retraining or acceptance transfer is included.
+- [x] **Qualify and archive the bounded batch.** Independently exercise same
+  counts with changed bytes/review/model/runtime/rules, unchanged semantic
+  provenance across different run IDs, missing historical fields and same-kind
+  scope rejection. Verify captured provenance and checksums, tamper rejection,
+  historical replay, source-preserving comparison and installed command output.
+  Archive the original tasks and replenish TODO in PLAN order. CF13 remains
+  conditional on a concrete evaluated constraint need; TM01/TM02, SC05, SC06,
+  broader QOL15 and SC08 remain queued. Human acceptance stays separate.
+
+
+### Verification and preserved evidence
+
+The complete receipt is .cache/rerun-comparability-20261115-final/result.json. Short
+evidence filenames below are relative to that phase directory. The frozen runtime
+payload is cc81cba07b24282428127e07cbea343ab33746bf88cabb97aeed4852aa28353a. before.json, baseline.json and before/
+preserve the qualified, uncommitted 0.34.0 baseline independently of Git HEAD
+e3a16eb33d5469fe7cef5e56a7a24e8c20861384. Prior phases and failed attempts remain evidence.
+
+The entire first CF15 qualification remains in the sibling directory
+.cache/rerun-comparability-20261115. Assistant review of actual terminal output
+found a real presentation defect: the concise caption-rule summary labeled the
+saved fallback default as the general threshold even when the selected rule
+overrode it. Its completed package/source checks and interrupted full regression
+are superseded, not a successful final regression. qualification-interrupted.json
+records the stop; qualified-inputs.json and qualified-inputs/ preserve all 190
+original frozen inputs. This final sibling uses fresh source, installed, base,
+terminal and complete-regression evidence for the corrected runtime.
+
+The original phase also retains admission-preflight-01.json: four malformed
+supported schema/locator records were accepted by provisional validation.
+Strict admission corrected that defect; admission-preflight-02.json passed all
+six cases. Both scripts, timings and raw outputs survive. Export verification
+now uses the initial captured metadata; the real A→B→A regression and independent
+probe verify that a later manifest reread cannot change what was checked.
+
+Original focused evidence remains unchanged. core-compatibility-01.xml rejected
+a source mismatch with changed wording; compatible wording was restored and all
+19 cases in that module reran. cli-focused-02.xml exposed a fixture mistake:
+reason-only review calls are intentionally read-only. Explicit decisions corrected
+the fixture without weakening its assertions or changing that production behavior.
+
+The earlier phase-only source-seal helper initially used the wrong root for
+generated golden paths. Its seal_source_review_before_golden_path.py and
+source-seal-path-correction.json preserve the helper and describe the direct
+failed tool call, for which no standalone timing log was produced. The corrected
+helper sealed the old candidate's independent-review.json. That helper-path
+correction changed no runtime, golden or application test. Final receipts bind
+both the superseded evidence and fresh qualification separately.
+
+During the fresh full regression, root observed host CPU at 98% and raised only
+the command-verified owned pytest process from Normal to AboveNormal priority.
+scheduler-observation.json records the exact process, command and observation;
+no unrelated process or system setting was changed. Qualification timings are
+observations of this run, not controlled performance benchmarks.
+
+- Full source regression: **2468 passed, 19 skipped** in
+  full-suite.xml against qualification-start.json, including
+  **103 CF15 comparison cases**. Final lint, formatting and exact
+  collection pass; focused core/CLI receipts retain their distinct scope.
+- Installed qualification passes **220 CLI command checks** and
+  **8 grouped snapshot_comparability checks**.
+  Source, wheel, installed runtime and final source archive agree; current tests
+  and guides are included. Independent focused probes also execute in the base
+  installation without optional ML dependencies.
+- **107 independent generated assertions** pass.
+  The legacy goldens preserve **30 exact 0.34 comparison cases**
+  including **8 historical portable receipts**, and
+  **23 exact label-aware saved-rule cases**. Source-offline
+  replay, malformed/contradictory context rejection and source/installed/base
+  behavior bind their scripts, observed implementation identities and receipts.
+- terminal-review.json records assistant review of actual command text/JSON,
+  selected identities, explicit availability and historical presentation.
+  This CLI-only batch does not claim new rendered-browser qualification.
+- Read-only source and installed inspections preserve
+  **399 source files** and
+  **14 protected review/report records**,
+  configured model files, saved scores and existing export. Assessment revision
+  63 and review revision 109
+  remain unchanged; existing assistant judgments retain their attribution.
+
+Selected occurrence hashes describe captured membership, not current source
+readiness. Review-record scope includes all saved records, including nonmembers;
+revision identity is reported separately. A selected model dependency does not
+prove that every effective caption came from that model. Recorded inference
+context retained through recaptioning does not establish a new inference or GPU
+execution. Generated checks do not establish publisher-model quality, training
+or human acceptance. No hosted CI, commit or push is claimed.
+
+### Workflow handoff
+
+CF15 is complete. All 109 finding IDs, original priorities, task bodies and earlier
+completion history survive. The next bounded TODO batch is **TM01 collection
+benchmark**, using explicit workloads and existing invocation/count/cache/
+environment/metrics evidence. TM02 remains separate; CF13 still requires a
+concrete evaluated constraint need. SC05, broader SC06/QOL15/SC08 and later scaling
+proposals remain queued. All eight existing M4 and dependent M5/M6 acceptance
+bodies remain unchanged. No replacement IDENTIFIED cycle has begun.
+
+<a id="qa-distributions-0340"></a>
+
+## Recorded geometry and caption distributions — 0.34.0 — 2026-11-15
+
+Completed **CF14** within the existing cycle. New QA snapshots record six
+geometry and caption-length metrics for the snapshot, included, train, validation
+and pilot populations. These are overlapping source-occurrence populations;
+unique-content counts are context, not distribution denominators. Each metric
+records fixed half-open bins, available/unavailable/invalid counts, minimum,
+median, nearest-rank p95, maximum and bounded exact-identity examples.
+See [QA distributions](QA-DISTRIBUTIONS.md).
+
+Measurements reuse existing EXIF-oriented QA geometry before thumbnail scaling:
+source-display geometry for group reports and published-image geometry for export
+reports. Caption observations distinguish known empty text from unavailable or
+invalid evidence, count Unicode code points and whitespace-separated words, and
+retain unchanged training-caption validation. Pure aggregation performs no
+filesystem access or extra decoding. Saved summaries are reconciled against
+captured entries and input identity; historical reports remain unavailable.
+
+The existing Snapshot report presents saved measurements and descriptive extremes.
+Exact outlier navigation uses a temporary image queue and an explicit return,
+preserving ordinary filters, image selection, browsing preferences and qualification
+queue state. Dirty/busy guards protect drafts and late navigation cannot replace
+the current selection. These examples are not statistical defects or judgments.
+
+### Original scheduled tasks, completed
+
+- [x] **CF14 — aggregate recorded geometry and caption lengths.** Extend shared
+  QA summaries with deterministic image resolution/aspect-ratio and caption
+  character/word distributions for clearly named snapshot populations. State
+  units, bin/summary definitions and denominators; distinguish unavailable
+  dimensions/captions from valid zero or empty values. Use already recorded
+  evidence without extra full-resolution decoding or changes to source images,
+  captions, reviews or split assignments. Tokenizer-specific analysis is excluded.
+- [x] **CF14 — make distributions actionable in the existing report.** Present
+  concise summaries and stable links to the exact relevant images/outliers,
+  preserving selected snapshot identity, existing filters, navigation and dirty
+  drafts. Show older reports with missing summaries as unavailable rather than
+  inventing current measurements. Keep technical composition evidence separate
+  from training quality and dataset acceptance.
+- [x] **Qualify and archive the bounded batch.** Independently calculate expected
+  distributions for empty/missing values, overlapping populations, extreme
+  aspect ratios, Unicode text and long captions; verify stable denominators and
+  outlier identities. Exercise source, installed CLI and rendered desktop/narrow
+  report behavior, historical reports and source-preserving publication. Archive
+  the original tasks and replenish TODO in PLAN order. CF13, CF15, TM01/TM02,
+  SC05, SC06, broader QOL15 and SC08 remain queued. New tokenizer, automatic
+  caption/image corrections and human acceptance claims are excluded.
+
+
+### Verification and preserved evidence
+
+The complete receipt is `.cache/qa-distributions-20261115/result.json`. Short
+evidence filenames below are relative to that phase directory. The frozen runtime
+payload is `f142b5f32036a5b99cdfdac4a9aa6867a2229acaaf0b941671824cad6a34a82f`. `before.json`, `baseline.json` and
+`before/` preserve the qualified, uncommitted 0.33.0 starting state independently
+of Git HEAD `e3a16eb33d5469fe7cef5e56a7a24e8c20861384`. Earlier phases and their failed attempts remain
+historical evidence.
+
+Preserved CF14 findings and attempts remain attributable to their actual scope:
+
+- Independent finite-ratio arithmetic exposed an adjacent-subnormal median
+  rounding error in the provisional overflow-avoidance formula. The retained
+  extreme-source-provisional-01 result records two passing cases and the one
+  failed midpoint. Core now uses the conventional finite sum/2 and an
+  overflow-safe fallback only when needed, with a persistent regression.
+  Corrected provisional and final source/installed/base probes pass all three
+  extreme-median cases. This was a runtime correction, not a harness failure.
+- Source review identified that a known-empty sidecar retained the legacy
+  caption_origin=missing while its explicit observation correctly named the
+  sidecar. The caption details now display the observation's provenance, with
+  a dedicated UI regression; historical fallback and training-caption validation
+  remain unchanged. Input metadata and artifact capture/recheck also ensure
+  measurements retain the identity actually observed before publication.
+- The first browser preview could not import Playwright from the project
+  environment; the isolated browser-tool environment supplied that dependency.
+  The second expected the position text "1 / 1" while the existing UI said
+  "1 of 1 matching images". Both harness attempts and logs remain preserved;
+  correcting the harness produced the passing third preview.
+- The first successful final browser pass retained screenshots while some
+  previews were still loading and did not display the right-hand narrow
+  statistics columns. Its receipt survives as browser-result-first-pass.json
+  with all original PNGs/logs. The browser-final-02 run strengthens the same frozen
+  runtime's evidence by checking the exact loaded preview identity and capturing
+  the horizontally scrolled statistics at 390px. The canonical receipt records
+  ten grouped browser checks and eleven screenshots, including static navigation
+  with the original source unavailable. This refined the evidence, not runtime.
+- The retained first UI lint run preceded formatting and import cleanup. The first
+  isolated workflow rehearsal lacked ignored historical evidence targets in its baseline
+  copy; the corrected rehearsal verified those links at their original existing
+  paths without copying user data. The final UI checks and document rehearsal
+  pass; no tracked workflow documents were changed by the rehearsal.
+- During full regression, measured host CPU contention prompted an AboveNormal
+  priority for the verified owned pytest process only. scheduler-observation.json
+  records the command and change; no tests, runtime inputs or unrelated processes
+  were changed. Its elapsed time is an observed execution, not a benchmark.
+
+These generated/source/installed/browser checks remain assistant evidence.
+They do not alter existing dataset judgments or grant human acceptance.
+
+- Full source regression: **2365 passed, 19 skipped** in
+  `full-suite.xml`, with one successful complete execution against
+  `qualification-start.json`. Final lint, formatting and exact collection pass.
+  This includes **113 CF14 distribution cases**; focused
+  receipts retain their separate core/UI and compatibility scope.
+- Installed qualification passes **213 CLI command checks** and
+  **5 grouped `qa_distributions` checks**. Source,
+  wheel, installed runtime and final source archive agree; current tests and guides
+  are included. The independent focused probes also run in the base installation
+  without optional ML dependencies.
+- **174 independent generated assertions** pass.
+  `independent-caption-golden.json` preserves **23 exact 0.33
+  caption resolver cases**. Independent population, bin, quantile, Unicode,
+  missing/invalid, identity and historical replay checks bind their scripts,
+  observed runtime identities and receipts.
+- Rendered browser qualification passes **10 grouped browser checks**
+  in `browser-result.json`. **214 generated fixture files**
+  remain unchanged. `visual-review.json` and `independent-visual-review.json`
+  record assistant inspection of desktop/narrow summaries, exact examples and
+  unavailable historical evidence.
+- Read-only actual source and installed inspections preserve
+  **399 source files** and
+  **14 protected review/report records**,
+  configured model files, saved scores and existing export. Assessment revision
+  63 and review revision 109
+  remain unchanged. Existing assistant judgments retain their attribution.
+
+Caption words are whitespace-separated words, not tokenizer tokens. Recorded
+dimensions and caption lengths describe the selected snapshot, not training
+quality. Missing observations do not establish empty captions or zero dimensions;
+descriptive extremes are bounded examples, not an exhaustive defect list. No
+source images, captions, reviewed decisions or split assignments are corrected.
+Generated-model execution in retained package checks does not establish publisher
+model quality, training or human acceptance. No hosted CI, commit or push is
+claimed. Existing M4 human review and dependent M5/M6 acceptance remain open.
+
+### Workflow handoff
+
+CF14 is completed. All 109 finding IDs, original priorities, task bodies and
+earlier completion history survive. The next bounded TODO batch is **CF15 rerun
+comparability**, using frozen source/review/model/runtime/caption-rule provenance
+in the existing selected-snapshot comparison. CF13 still requires a concrete
+evaluated constraint need; TM01/TM02, SC05, SC06, broader QOL15 and SC08 remain
+queued. No replacement IDENTIFIED cycle has begun. Human acceptance remains separate.
+
+<a id="split-candidates-0330"></a>
+
+## Bounded split candidates and explicit export selection — 0.33.0 — 2026-11-14
+
+Completed **CF12** within the existing cycle. Read-only comparison includes the
+current/default assignment and a deterministic bounded set of explicit seed/search
+budget alternatives. Each candidate records exact settings, assignments, objective,
+coverage, measured search work and termination. Explicit selection binds the raw
+preview checksum, content IDs, checked group snapshot, settings and saved plan;
+the new export consumes selected assignments without rerunning the search.
+Existing published exports remain unchanged. See [split candidates](SPLIT-CANDIDATES.md).
+
+Prepared selection derives an exact saved job under its existing workspace lock,
+checks completed owned checkpoints and current source inventory, and publishes a
+new independent export outside job-owned trees. It preserves job/checkpoint and
+registry state. Explicit historical jobs remain usable when the same-source
+current-job pointer advances; changed selected evidence remains stale. Archived
+selection evidence supports source-offline verification without reopening the
+original preview/job or requiring its historical implementation to be current.
+
+### Original scheduled tasks, completed
+
+- [x] **CF12 — compare a bounded set of deterministic split candidates.** Add
+  a read-only preview against one checked group snapshot and frozen export
+  settings, with a small explicit set of seeds/search budgets and enforced
+  work bounds. Report each candidate's exact settings, assignments, objective
+  values, coverage, termination and limits using the CF11 definitions. Include
+  the current/default candidate and stable ordering; show tradeoffs without an
+  automatic winner or a global-optimality claim. Preview must not publish an
+  export or mutate reviews, source images or an existing export.
+- [x] **CF12 — freeze an explicitly chosen candidate for a new export.** Make
+  selection an explicit action tied to the checked source snapshot, resolved
+  settings and assignment hashes. Reject stale, mismatched or changed evidence;
+  preserve group indivisibility and replay of older exports. The export must use
+  the selected assignments and retain selection provenance rather than silently
+  rerun a different search or reshuffle a published export. Keep selection
+  separate from dataset acceptance and from new reviewed assignment constraints.
+- [x] **Qualify and archive the bounded batch.** Verify deterministic candidate
+  ordering, actual work bounds, independent tiny-fixture objective comparisons,
+  selection hashes, stale evidence rejection, untouched published exports and
+  old-export replay. Exercise source and installed CLI preview/selection and
+  any changed rendered presentation; archive the original tasks and replenish
+  TODO in PLAN order. CF13, TM01/TM02, SC05, SC06, broader QOL15 and SC08 remain
+  queued. Larger search redesigns, automatic candidate adoption and training
+  quality or human acceptance claims are excluded.
+
+
+### Verification and preserved evidence
+
+The complete receipt is `.cache/split-candidates-20261114/result.json`. Short
+evidence filenames below are relative to that phase directory. The frozen runtime
+payload is `f96f8e4f7070dd5b6cf6707704245fd203ef18a6e1fb07fa5f0bd8cfc0d507c1`. `before.json`, `baseline.json` and
+`before/` preserve the already qualified, uncommitted 0.32.0 starting state
+independently of Git HEAD `e3a16eb33d5469fe7cef5e56a7a24e8c20861384`. Prior phase failures and their
+superseding qualification remain historical evidence.
+
+Pre-freeze review tightened complete candidate-plan/balance validation and pure
+archived preparation settings/options/TOML/checkpoint reconciliation. These are
+consistency checks, not replay or authentication of historical search. The retained
+`core-compatibility-01` failure identified schema2 incorrectly accepting the
+standard budget; schema2 now requires an explicitly nondefault budget and the
+unchanged CF11 compatibility module passes.
+
+Retained `cli-focused-01` showed that a destination already known to exist could
+leave unnecessary pending evidence. An early existence rejection now avoids that
+work; the shared exclusive link still protects the race after this check and
+preserves genuinely uncertain publication evidence. `core-focused-01` separately
+retains a Windows test assumption that a released lock file remains present, and
+an implementation-identity rejection while source edits were still in progress.
+The lock fixture and subsequent stable-input runs correct those harness issues.
+`boundaries-provisional-01` retains an independent harness assertion expecting
+the words “same file” where the correct writer note says the names may share
+“one file”; its original script, log and actual hard-link fixture survive.
+The corrected independent probes pass. Earlier passing 480-check source receipts
+remain provisional to the final schema/budget correction; four fresh source
+probes bind the frozen runtime with 484 passing independent checks. Authoring
+style failures and successful preflight/browser rehearsals also remain evidence;
+they are not substituted for final frozen execution.
+
+The first full-suite attempt reported a failure in the existing
+`test_preview_post_requires_the_session_origin` after 216 cases. Its exact isolated
+rerun passed without source changes. The full attempt was interrupted after 751
+reported cases to retrieve the failure details, but process termination occurred
+before pytest flushed its traceback or JUnit report. `full-suite-interrupted.json`
+binds the retained logs and states that the cause is unestablished. No transport
+race or regression diagnosis is claimed. The final complete run uses the same
+frozen source and assertions, a fresh temporary tree, immediate failure reporting
+and first-failure stop; it is recorded separately as `full-suite-final`.
+
+- Full source regression: **2252 passed, 19 skipped** in
+  `full-suite-final.xml`, with one successful complete execution against
+  `qualification-start.json`. Final lint, formatting and exact collection pass.
+  This includes **89 CF12 candidate/CLI cases**; additional
+  shared-writer and existing split/export/preparation compatibility checks remain
+  separately attributable in the focused receipts and full regression.
+- Installed qualification passes **209 CLI command checks** and
+  **8 grouped `split_candidates` checks**. Source,
+  wheel, installed runtime and final source archive agree; current tests and
+  guides are included in the archive. New selected and historical export replay
+  pass, including generated prepared-job and source-offline cases.
+- **484 independent generated assertions** pass.
+  `independent-legacy-golden.json` preserves **104 complete 0.32
+  default plans**, including schema1 diagnostics. Independent tiny-fixture
+  objectives, actual work bounds, stale/tampered evidence and explicit selection
+  probes remain separate from search-optimality or human-acceptance claims.
+  Source and installed probes bind their scripts, identities and receipts.
+- Rendered browser qualification passes **11 grouped browser checks**
+  in `browser-result.json`. **190 generated fixture files**
+  remain unchanged. `visual-review.json` and `independent-visual-review.json`
+  record assistant inspection of recorded budget wording and historical evidence.
+- Read-only actual source and installed inspections preserve
+  **399 source files** and
+  **14 protected review/report records**,
+  configured model files, saved scores and existing export. Assessment revision
+  63 and review revision 109
+  remain unchanged. Existing assistant judgments retain their attribution.
+
+The default allocator and full-budget schema1 output remain compatible; reduced
+budgets record schema2. Admission limits bound candidate delta evaluations and
+reviewed-feature terms, not elapsed time, memory or all initialization/read work.
+Metadata-only preview does not establish live-source readiness. Content hashes
+bind integrity, not producer signatures or proof of historical search execution.
+Explicit preview output uses shared synchronized staging and exclusive hard-link
+publication with no overwrite fallback; uncertain publication retains evidence.
+There is no directory-fsync or power-loss guarantee. No automatic winner, global
+optimum, new reviewed assignment constraints or silent published reshuffle is
+claimed. Generated-model execution in retained package checks does not establish
+publisher-model quality, training or human acceptance. No hosted CI, commit or
+push is claimed. Existing M4 human review and dependent M5/M6 acceptance remain open.
+
+### Workflow handoff
+
+CF12 is completed. All 109 finding IDs, original priorities, task bodies and
+earlier completion history survive. The next bounded TODO batch is **CF14 QA
+distributions**, using recorded image geometry and caption character/word lengths,
+explicit missing values and stable outlier navigation. CF13 still requires a
+concrete evaluated constraint need; CF15, TM01/TM02, SC05, SC06, broader QOL15 and
+SC08 remain queued. No replacement IDENTIFIED cycle has begun. Human acceptance
+remains separate.
+
+<a id="split-diagnostics-0320"></a>
+
+## Split objective and search diagnostics — 0.32.0 — 2026-11-14
+
+Completed **CF11** within the existing cycle. Additive split diagnostics explain
+the existing lexicographic image-count/category objective, starting and ending
+values, actual inspected work, accepted changes and bounded termination. Saved
+assignments, algorithm identity, legacy plan fields and balance output remain
+unchanged. The report distinguishes reviewed-empty and missing annotations,
+zero validation targets and indivisible single-group strata. Recorded export
+diagnostics stay tied to saved settings; older snapshots remain verifiable and
+explicitly report unavailable historical diagnostics. See
+[split diagnostics](SPLIT-DIAGNOSTICS.md) for the qualified contract.
+
+### Original scheduled tasks, completed
+
+- [x] **CF11 — record the existing split objective and search outcome.** Add
+  explicit image-ratio and normalized category objective definitions, starting
+  and ending values, actual improvement counts, termination reason and configured
+  search budgets to split diagnostics. Distinguish unattempted semantic search,
+  no improving candidate within the inspected neighborhood and a reached budget.
+  Preserve existing assignments, seed/tie behavior, public fields, algorithm
+  identity and replay of older published exports; do not claim global optimality.
+- [x] **CF11 — explain structural balance limits on the existing report path.**
+  Surface the recorded diagnostics and impossible single-group strata alongside
+  current balance information, distinguishing missing annotations, zero targets
+  and indivisible groups from heuristic limitations. Keep diagnostics tied to
+  the selected snapshot and its saved settings. Do not reshuffle a published
+  export or imply that measured balance grants training or dataset acceptance.
+- [x] **Qualify and archive the bounded batch.** Preserve golden assignments
+  across strategies/seeds, missing annotations, zero ratios and single groups.
+  Independently calculate tiny-fixture objective values and termination/budget
+  counters; distinguish the bounded heuristic from an exhaustive oracle. Verify
+  source, installed CLI and rendered report presentation with old snapshots,
+  then archive the original tasks and replenish TODO in PLAN order. CF12/CF13,
+  TM01/TM02, SC05, SC06, broader QOL15 and SC08 remain queued. Search expansion,
+  new assignment constraints and automatic export replacement are excluded.
+
+
+### Verification and preserved evidence
+
+The complete receipt is `.cache/split-diagnostics-20261114-r2/result.json`. Short
+evidence filenames below are relative to that phase directory. The frozen runtime
+payload is `c094df712c0d985b5573fbd3908634a7e42c80e19d5f837494a55aa6396220ec`. `before.json`, `baseline.json` and
+`before/` preserve the already qualified, uncommitted 0.31.0 starting state
+independently of Git HEAD `e3a16eb33d5469fe7cef5e56a7a24e8c20861384`. Earlier failed qualification runs
+and composed regression records remain historical evidence.
+
+The first 0.32 candidate is preserved separately in
+`.cache/split-diagnostics-20261114/`. Independent adversarial review found a real
+verifier defect: impossible multi-pass work totals could pass recorded-accounting
+checks. `accounting-expanded-original.json` reproduces twelve impossible records against
+that installed candidate. Its full regression was interrupted and its passing
+package/browser receipts remain superseded evidence, not final qualification.
+`qualification-interruption.json` and `frozen-attempt-01/` preserve that identity.
+The corrected verifier checks elementary effort bounds, selected-count parity,
+signature limits and terminal measurements without replaying search. This r2
+phase reruns full qualification; search and published assignments do not change.
+
+The original phase also retains separate harness failures: `smoke-preflight-01`
+expected an unchanged generated QA catalog, `browser-preview-01` expected different
+zero-validation wording, and `base-install` started before its generated storage
+fixture existed. The r2 base worker runs after its fixture is ready.
+`ui-focused-01` retains a Windows argument-length fixture transport failure and an
+existing fixture's replacement permission error before feature execution. Fresh
+focused runs pass; no application retry was added. These harness corrections
+remain distinct from the runtime verifier defect.
+
+- Full source regression: **2154 passed, 19 skipped** in
+  `full-suite.xml`, with one successful complete execution against
+  `qualification-start.json`. Final lint, formatting and exact collection pass.
+  This includes **76 new CF11 cases** covering diagnostic accounting,
+  legacy replay and the report/controller behavior.
+- Installed qualification passes **197 CLI command checks** and
+  **6 grouped `split_diagnostics` checks**. Source,
+  wheel, installed runtime and final source archive agree; current tests and
+  guides are included in the archive. New and historical export replay pass.
+- **536 independent generated assertions** pass.
+  `independent-legacy-golden.json` preserves all legacy output fields across 102
+  cases, with 99 independent tiny exhaustive objective oracles. The local-minimum
+  counterexample distinguishes bounded termination from global optimality;
+  separate controls verify 32 accepted changes and 64-versus-65 signature limits.
+  Source and installed probes bind their scripts, source identities and receipts.
+- Rendered browser qualification passes **10 grouped browser checks**
+  in `browser-result.json`. **149 generated fixture files**
+  remain unchanged. `visual-review.json` and `independent-visual-review.json`
+  record assistant inspection of the rendered report and its narrow layout.
+- Read-only actual source and installed inspections preserve
+  **399 source files** and
+  **14 protected review/report records**,
+  configured model files, saved scores and existing export. Assessment revision
+  63 and review revision 109
+  remain unchanged. Existing assistant judgments retain their attribution.
+
+No improving candidate means only the inspected bounded neighborhood; the pass
+budget can stop before such a terminal scan. Whole-group target feasibility is
+not evaluated. Generated-model execution in retained package checks does not
+establish publisher-model quality, training or human acceptance. No hosted CI,
+commit or push is claimed. Existing M4 human review and dependent M5/M6 acceptance
+remain open.
+
+### Workflow handoff
+
+CF11 is completed. All 109 finding IDs, original priorities, task bodies and
+earlier completion history survive. The next bounded TODO batch is **CF12 split
+candidates**, providing bounded deterministic comparison and explicit selection
+for a new export while preserving published assignments. CF13, TM01/TM02, SC05,
+SC06, broader QOL15 and SC08 remain queued. No replacement IDENTIFIED cycle has
+begun. Human acceptance remains separate.
+
+<a id="copy-actions-0310"></a>
+
+## Exact copyable paths and commands — 0.31.0 — 2026-11-14
+
+Completed **QOL13** within the existing cycle. Shared command values retain exact
+argv and explicit environment together with PowerShell and POSIX forms, while
+legacy public command fields remain available. Native CLI text uses the host
+shell. Existing checked run, export, report and CLI actions gain consistent copy
+controls with truthful clipboard success, unavailable states and a selectable
+manual fallback. Copying does not execute the command or change selected evidence.
+See [copy actions](COPY-ACTIONS.md) for the qualified shell and UI contract.
+
+### Original scheduled tasks, completed
+
+- [x] **QOL13 — unify copyable command values without weakening exact selection.**
+  Reuse a shared command representation carrying argv, environment, PowerShell
+  and POSIX forms. Preserve existing public command fields and exact source,
+  workspace, job, report, receipt and hash selectors. Native CLI text should
+  select the host shell while structured output retains both forms. Keep
+  environment overrides explicit and prevent quoting from changing token values.
+- [x] **QOL13 — provide copy actions for existing dataset paths and commands.**
+  Add consistent copy controls to existing run, export, report and CLI-equivalent
+  actions on the report/workflow surface. Derive labels and copied values from
+  the same checked action data. Preserve unavailable/stale states and drafts;
+  report clipboard success or failure truthfully and keep a usable manual-copy
+  fallback. Copying must not execute commands, select a different job or mutate
+  source, review, recovery or training evidence.
+- [x] **Qualify and archive the bounded batch.** Verify spaces, apostrophes,
+  Unicode, shell metacharacters and environment scope, exact argv and installed
+  CLI output. Exercise rendered copy success/failure/fallback, keyboard access,
+  stale/unavailable actions and draft preservation. Keep source/review/recovery
+  evidence and human acceptance separate; archive the original tasks and
+  replenish TODO in PLAN order. CF11, TM01/TM02, SC05, SC06, broader QOL15 and
+  SC08 remain queued. Cleanup, automatic execution and new implicit run-selection
+  policy are excluded.
+
+
+### Verification and preserved evidence
+
+The complete receipt is `.cache/copy-actions-20261114/result.json`. Short evidence
+filenames below are relative to that phase directory. The frozen runtime payload
+is `02e27ffaa8daf9fc6074a1ee065e90d6d51c2d29315fc4aebbe98c22fd589979`. `before.json`, `baseline.json` and `before/`
+preserve the already qualified, uncommitted 0.30.0 starting state independently
+of Git HEAD `e3a16eb33d5469fe7cef5e56a7a24e8c20861384`. Prior failed runs and earlier composed regression
+records remain historical evidence; this phase does not rewrite their outcomes.
+
+Native diagnostics exposed Windows PowerShell 5 argument loss for empty/quoted
+values and whitespace followed by a trailing backslash, plus an early fallback
+working-directory mismatch. The corrected native launcher preserves these
+arguments, selected filesystem directory and relative executable lookup while
+keeping environment overrides inside the child. Failed native probe receipts
+remain alongside the passing source and installed replays. Browser preflights
+01–05 corrected harness invocation/navigation/fixture/locator/request assertions;
+preflight 06 detected a changing implementation during development. Those
+rehearsals are retained separately from runtime defects and the final frozen run.
+Independent harness attempts also preserve their preview-schema and virtualenv
+path-separator setup corrections without attributing them to application code.
+
+- Full source regression: **2078 passed, 19 skipped** in
+  `full-suite.xml`, with one successful complete execution against
+  `qualification-start.json`. Final lint, formatting and exact collection pass.
+- Installed qualification passes **192 CLI command checks** and
+  **7 grouped `copy_actions` checks**. Source, wheel,
+  installed runtime and final source archive agree; current tests and guides
+  are included in the archive.
+- **36 independent generated assertions** pass.
+  Exact shell argv/environment, native compatibility and command selectors are
+  qualified separately from rendered browser clipboard, keyboard and draft
+  behavior. The independent source/installed reviews bind their scripts and
+  actual receipts; unsupported behavior is not presented as verified.
+- Rendered browser qualification passes **10 grouped browser checks**
+  in `browser-result.json`, including real Chrome clipboard write/readback,
+  keyboard access and injected denial, missing clipboard, stale callback and
+  unavailable-action behavior. **83 generated fixture files** remain
+  unchanged. `visual-review.json` and `independent-visual-review.json` record
+  assistant inspection of desktop and 390px manual-copy presentation.
+- Read-only actual source and installed inspections preserve
+  **399 source files** and
+  **14 protected review/report records**,
+  configured model files, saved scores and existing export. Assessment revision
+  63 and review revision 109
+  remain unchanged. Existing assistant judgments retain their attribution.
+
+Copy controls preserve pending drafts and checked identities; late clipboard
+completion cannot claim a changed selection was copied. Shell environment
+overrides remain command-scoped. Generated model execution in retained package
+checks does not establish publisher-model quality, training or human acceptance.
+No hosted CI, commit or push is claimed. Existing M4 human review and dependent
+M5/M6 acceptance remain open.
+
+### Workflow handoff
+
+QOL13 is completed. All 109 finding IDs, original priorities, task bodies and
+earlier completion history survive. The next bounded TODO batch is **CF11 split
+diagnostics**, exposing existing objective and search limits without changing
+assignments. CF12/CF13, TM01/TM02, SC05, SC06, broader QOL15 and SC08 remain queued;
+new search/constraints and automatic export replacement remain excluded. No
+replacement IDENTIFIED cycle has begun. Human acceptance remains separate.
+
+<a id="preparation-progress-0300"></a>
+
+## Meaningful preparation progress — 0.30.0 — 2026-11-14
+
+Completed **QOL12** within the existing cycle. Preparation reports structured
+progress with exact job/stage/attempt context, truthful units and optional totals.
+Small jobs receive useful initial, changed and terminal observations. Existing
+string callback behavior remains supported, and machine-readable stdout retains
+the final result separately from progress.
+
+Measured work remains distinct from durable stage completion, verified reuse,
+recovered publications and retained earlier attempts. Cached and inferred unique
+contents remain distinct from verified image occurrences. Unknown totals remain
+unknown; progress does not grant acceptance or an elapsed-time guarantee.
+Live inference counts include validated model results before cache publication;
+a later cache-write failure does not erase that work. Existing saved-score
+summary semantics remain compatible and each retry measures its own work.
+See [preparation progress](PREPARATION-PROGRESS.md) for the public contract.
+
+### Original scheduled tasks, completed
+
+- [x] **QOL12 — expose structured preparation progress with truthful units.**
+  Preserve useful existing callbacks and counters while adding consistent stage,
+  unit, completed and optional total observations at preparation boundaries.
+  Report measured images, copied bytes, produced pairs or checked receipts only
+  where the executing operation establishes those units. Keep unknown totals
+  unknown and label indeterminate stages; do not infer work from elapsed time
+  or advertise an unsupported completion-time guarantee.
+- [x] **QOL12 — preserve meaningful progress through small jobs and recovery.**
+  Emit useful initial, changed and terminal observations even below existing
+  periodic thresholds. Distinguish cached, inferred and verified work and current
+  attempts from retained earlier work. Interrupted, failed and resumed operations
+  must not double-count progress or claim a completed stage prematurely. Keep
+  progress separate from machine-readable stdout JSON and preserve existing
+  error, cancellation, command-selection and recovery behavior.
+- [x] **Qualify and archive the bounded batch.** Exercise empty, small and
+  multi-stage generated jobs, cache reuse, partial failures, interruption and
+  resume. Check structured events against actual operations, final counters,
+  optional totals, stdout JSON purity and installed-package behavior. Preserve
+  source/review/recovery evidence and human acceptance, archive the original
+  tasks and replenish TODO in PLAN order. QOL13 copy controls, SC05 typed records,
+  SC06 readers, QOL15 accessibility and SC08 extraction remain queued. Broader
+  performance redesign, cleanup and model-quality acceptance stay separate.
+
+
+### Verification and preserved evidence
+
+The complete receipt is `.cache/preparation-progress-20261114/result.json`.
+Short qualification filenames below are relative to that phase directory.
+The frozen runtime payload is `235219441fbdb2746338ee7c92dbe1b97d5e24442f2f67919d8673039c5eb24d`. The starting
+checkout already contained the qualified, uncommitted 0.29.0 delivery;
+`before.json`, `baseline.json` and `before/` preserve that state independently of
+Git HEAD `e3a16eb33d5469fe7cef5e56a7a24e8c20861384`. Prior failures and completed-feature evidence remain
+historical records; the previous storage phase's composed regression is not
+relabeled as a single successful execution.
+
+- Composed source regression: **2020 passed, 19 skipped**,
+  with exact case provenance in `regression-composition.json` and
+  `regression-composed.xml`. This is an aggregate of two executions, not a single
+  clean full-suite run. The original execution retains
+  **2019 passed,
+  1 failed,
+  19 skipped** in `full-suite.xml`.
+  Its existing reporting test used a narrow scan proxy that rejected the new
+  optional `on_progress` keyword. A test-only proxy-forwarding correction keeps
+  every original assertion, followed by a complete
+  **2-case reporting module rerun**.
+  That rerun replaces exactly the original reporting case IDs; all other cases,
+  runtime and smoke inputs remain unchanged. `qualification-start.json` retains
+  the original manifest and `qualification-final.json` records only that test
+  change. Final lint, formatting and exact collection checks pass.
+  `independent-installed-review-final.json` reconciles the test-only change while
+  preserving the original installed execution and audit.
+  The new progress module's **42 passed,
+  0 skipped** remain from the retained full-suite execution.
+- Installed qualification passes **185 CLI command checks**, existing HTTP
+  contracts and **8 grouped `preparation_progress` checks**.
+  Source, wheel, installed runtime and final source archive agree; current tests
+  and guides are included in the archive.
+- **10 independent generated assertions** pass.
+  Generated small/empty jobs, measured counters, interrupted/resumed attempts,
+  durable terminal ordering, reuse and machine-readable stream boundaries are
+  distinguished from actual model, platform and human acceptance evidence.
+- Read-only actual source and installed inspections preserve
+  **399 source files** and
+  **14 protected review/report records**,
+  configured model files, saved scores and existing export. Assessment revision
+  63 and review revision 109
+  remain unchanged. Existing assistant judgments retain their attribution.
+
+Progress observations do not change preparation policy, run selection, recovery
+ownership or source data. Installed smoke executes a tiny generated ONNX model;
+that execution does not establish publisher-model quality, training or human
+acceptance. No hosted CI, commit or push is claimed. Existing
+M4 human review and dependent M5/M6 acceptance remain open.
+
+### Workflow handoff
+
+QOL12 is completed. All 109 finding IDs, original priorities, task bodies and
+earlier completion history survive. The next bounded TODO batch is **QOL13
+copyable actions**, sharing exact argv/environment and shell forms while adding
+copy controls to existing checked paths and commands. CF11, TM01/TM02, SC05,
+SC06, broader QOL15 and SC08 remain queued; automatic execution, implicit latest
+selection and cleanup remain excluded. No replacement IDENTIFIED cycle has begun.
+
+<a id="storage-inventory-0290"></a>
+
+## Storage inventory and retention evidence — 0.29.0 — 2026-11-14
+
+Completed **NF14** in the existing cycle. `dataset storage` inspects explicitly
+registered workspaces and known application-owned roots, with separate ownership,
+reference, integrity and protection evidence. Source directories and linked
+targets are excluded from traversal. Missing, unreadable, malformed and changing
+metadata remain visible uncertainty; incomplete reference coverage cannot certify
+an unreferenced artifact. Historical jobs and retained attempts contribute their
+own evidence instead of being replaced by only the current job's references.
+
+Accounting separates path-logical bytes, distinct physical files, supported
+allocated-byte observations and optional unique-content measurements. Shared
+roots and hard links retain aliases; independent copies retain their physical
+storage even when their content hashes match. Unsupported allocation and partial
+observations remain unknown. Metadata-only inventory cannot certify payload
+integrity or a verified orphan. Backups, pending work, unverified artifacts and
+uncertain ownership remain protected; orphan candidates are a narrowly qualified
+in-scope observation, never permission to delete or a reclaimed-space estimate.
+See [storage inventory](STORAGE-INVENTORY.md) for the CLI and measurement contract.
+
+### Original scheduled tasks, completed
+
+- [x] **NF14 — inventory explicitly owned storage without side effects.** Add a
+  read-only inventory over explicitly registered workspaces and application-owned
+  roots, reporting models, caches, snapshots, backups and pending runs by ownership
+  and reference evidence. Reuse checked job, artifact and recovery readers;
+  preserve missing, malformed, unreadable and changing evidence as uncertainty.
+  Do not discover unrelated image directories, fetch models, run inference,
+  repair artifacts, create jobs or mutate registration, logs, caches or settings.
+- [x] **NF14 — distinguish storage accounting from retention decisions.**
+  Deduplicate shared paths/content using defensible identities and distinguish
+  logical, allocated and unknown bytes without overstating reclaimed capacity.
+  Equal content hashes do not reduce allocated-byte totals for independent copies;
+  metadata-only inventory cannot certify payload integrity or a verified orphan.
+  Explain referenced, uncertain and orphan-candidate classifications; protect
+  backups, unverified artifacts and concurrent work. Expose exact paths and
+  relevant evidence through consistent JSON/text commands. No cleanup, deletion,
+  backup expiry or automatic retention operation belongs to this batch.
+- [x] **Qualify and archive the bounded batch.** Exercise shared caches/roots,
+  missing or unreadable roots, linked paths, malformed references, concurrent
+  jobs and changing artifacts on generated fixtures. Verify deterministic
+  accounting, conservative unknown/reference classifications, preserved source
+  and application-root bytes and installed-package behavior. Preserve human
+  acceptance, archive the original tasks and replenish TODO in PLAN order.
+  QOL12 progress, QOL13 copy controls, SC05 typed records, SC06 readers, QOL15
+  accessibility and SC08 extraction remain queued; cleanup requires its own
+  separately planned explicit operation.
+
+
+### Verification and preserved evidence
+
+The complete receipt is `.cache/storage-inventory-20261114/result.json`.
+Short qualification filenames below are relative to
+`.cache/storage-inventory-20261114/`; repository source paths retain their normal
+meaning. The frozen 0.29.0 runtime payload is `c82d91f1b0e005df55065673e0a01c9bdca1abf5495f2c200afac66b9cead228`.
+The starting checkout already contained the qualified, uncommitted 0.28.0 delivery;
+`before.json`, `baseline.json` and `before/` preserve that state independently of
+Git HEAD `e3a16eb33d5469fe7cef5e56a7a24e8c20861384`. Prior completion entries, superseded probes and
+failed qualification attempts remain historical evidence in their receipts.
+
+- Composed source regression: **1978 passed, 19 skipped**,
+  with exact case provenance in `regression-composition.json` and
+  `regression-composed.xml`. This is an aggregate of two executions, not a single
+  clean full-suite run. The original full suite retained
+  **1977 passed,
+  1 failed,
+  19 skipped** in `full-suite.xml`.
+  Its readiness repeatability assertion compared live free-disk observations;
+  deterministic reproduction isolated that changing observation with no writes.
+  A localized test-only disk-usage fixture correction was followed by a complete
+  **67-case readiness module rerun**.
+  That rerun replaces exactly the original module's case IDs; all other cases,
+  runtime and smoke inputs remain unchanged. `qualification-start.json` retains
+  the original manifest and `qualification-final.json` records only that test
+  change. Final lint, formatting and exact collection checks pass. The initial
+  independent installed audit is retained; `independent-installed-review-final.json`
+  reconciles the test-only change without claiming another application execution.
+- New storage cases: **54 passed,
+  3 skipped**. Native symlink cases preserve the host's unavailable
+  symlink privilege as skips; independent native Windows junction and hard-link
+  probes qualify the supported filesystem boundaries separately.
+- The installed wheel passes **183 CLI command checks**, existing HTTP
+  contracts and **7 grouped `storage_inventory` checks**.
+  Generated fixtures cover owned scope, references, shared accounting, unknown
+  evidence and preservation. Source, wheel, installed runtime and final source
+  archive agree; the archive includes current tests and guides.
+- **8 independent generated assertions** pass.
+  Independent source, installed and final-document reviews remain separate from
+  implementation tests. Prior readiness, durable-write and immutable-settings
+  qualification remain covered by full regression and installed checks.
+- A separate base installation passes storage checks with optional machine-learning
+  packages absent, recorded in `base-install/result.json`. The explicitly selected
+  collection is inventoried through a phase-owned registry in both source and
+  installed code (`actual-storage-source.json`, `actual-storage-installed.json`),
+  preserving actual registrations and source/review/recovery evidence. Inventory
+  itself does not open source image payloads or initialize inference.
+- Read-only source and installed inspections preserve
+  **399 source files** and
+  **14 protected review/report records**,
+  configured model files, saved scores and the existing export. Assessment revision
+  63 and review revision 109
+  remain unchanged. Existing assistant judgments retain their attribution.
+
+Storage inspection performs no cleanup, deletion, backup expiry, repair, fetch,
+inference, registration, job execution or logging. Source paths are identity
+locators, not image trees to inspect. Accounting and reference observations can
+become stale; recorded status and lock files do not establish process liveness.
+Unsupported platform allocation remains unknown. Generated and installed checks
+do not establish safe cleanup, model quality, training or human acceptance.
+Existing M4 human acceptance and dependent M5/M6 tasks remain separately open;
+no commit, push or hosted CI run is claimed.
+
+### Workflow handoff
+
+NF14 is completed. All 109 finding IDs, original priorities and earlier completion
+entries survive. The next bounded TODO batch is **QOL12 meaningful progress**, an
+M1-origin source enabler for preparation and recovery clarity. Add truthful
+structured stage/unit/completed/optional-total observations, useful small-job
+terminal events and distinct cached/inferred/verified accounting. Preserve
+interrupted/resumed behavior and stdout JSON purity. QOL13 copy controls, SC05
+typed records, SC06 readers, QOL15 accessibility and SC08 extraction remain queued.
+Cleanup and broader performance redesign remain separate.
+No replacement IDENTIFIED cycle has begun.
+
+<a id="preparation-readiness-0280"></a>
+
+## Preparation readiness preview — 0.28.0 — 2026-11-14
+
+Completed **DP03** in the existing cycle. `prepare --dryrun` now explains the
+selected source, current captions and saved review intent, pinned local model
+artifacts, workspace binding and destination constraints before preparation.
+Existing preview fields and saved preparation option identities remain compatible.
+Model inspection checks recorded local artifacts without loading an inference
+runtime. Missing, malformed, unavailable and unknown observations remain distinct.
+Shared eligibility rules preserve execution's caption/size/decision precedence.
+
+Storage distinguishes measured source and selected model bytes from a limited
+image-copy reference estimate and unknown working/export requirements. Shared
+volume observations are deduplicated where identity can be established; access
+and free-space observations remain advisory. There is no required-capacity sum,
+write probe or completion guarantee. CLI JSON and text preserve exact parsed
+paths and options in the existing argv and shell-command representation.
+See [preparation readiness](PREPARATION-READINESS.md) for scope and examples.
+
+### Original scheduled tasks, completed
+
+- [x] **DP03 — explain preparation readiness without side effects.** Extend the
+  existing read-only preview with source and existing-caption blockers, selected
+  pinned model readiness and destination constraints. Distinguish missing,
+  malformed, unavailable and unknown evidence. Preserve existing preview fields,
+  explicit source/workspace/model selection and the requested captions mode.
+  Do not fetch a model, initialize inference, repair files, create a job, register
+  a workspace, or mutate logs, caches, settings or review records during preview.
+- [x] **DP03 — report bounded storage evidence and exact next actions.** Describe
+  measured source/model bytes, defensible preparation estimates and unknown
+  storage requirements separately, including assumptions and custom/shared roots.
+  Observe destination availability without creating a write probe or implying a
+  future capacity or permission guarantee. Supply actionable blockers and exact
+  next commands using the existing argv representation, retaining selected paths,
+  options and shell quoting. Keep execution-time validation authoritative.
+- [x] **Qualify and archive the bounded batch.** Exercise unavailable/corrupt
+  models, missing or ambiguous existing captions, custom/shared paths, unavailable
+  destinations and measured/estimated/unknown storage on generated fixtures.
+  Verify source/application-root byte preservation, JSON/text CLI parity and
+  installed-package behavior; preview must remain read-only when a check fails.
+  Preserve human acceptance, archive the original tasks and replenish TODO in
+  PLAN order. Broader NF14 storage inventory/cleanup, QOL12 progress, QOL13 copy
+  controls, SC05 typed records, SC06 readers, QOL15 accessibility and SC08 extraction
+  remain queued.
+
+
+### Verification and preserved evidence
+
+The complete receipt is `.cache/readiness-preview-20261114/result.json`.
+Short qualification filenames below are relative to
+`.cache/readiness-preview-20261114/`; repository source paths retain their normal
+meaning. The frozen 0.28.0 runtime payload is `e479528c507103e363f603b6cf4e4babeec5de8bd44f168acff4460906ecaae9`.
+The starting checkout already contained the qualified, uncommitted 0.27.0 delivery;
+`before.json`, `baseline.json` and `before/` preserve that state independently of
+Git HEAD `e3a16eb33d5469fe7cef5e56a7a24e8c20861384`. Earlier completion entries, superseded attempts
+and any failed qualification probes remain historical evidence in their receipts.
+Initial harness-construction and shell-escaping failures remain separate from
+passing qualification. The provisional independent home-variable probe is retained
+as superseded; final source and installed probes use the actual `TRAINIME_HOME`
+isolation boundary. These corrections required no runtime change.
+
+- Full source regression: **1924 passed, 16 skipped**,
+  counted from JUnit and matched to collection. Lint and formatting checks pass.
+  Runtime, tests and installed smoke inputs remain bound to the frozen manifest.
+- The installed wheel passes **172 CLI command checks**, existing HTTP
+  contracts and **8 grouped
+  `preparation_readiness` checks**. Generated fixtures exercise readiness, exact
+  commands and source/application-root preservation. Source, wheel, installed
+  runtime and final source archive agree; current tests and guides are included.
+- **6 independent generated assertions** pass.
+  Independent source, installed and final-document reviews remain separate from
+  implementation tests. Existing durable writes and immutable configuration
+  qualification continue through the full regression and installed smoke.
+  No new rendered UI or physical hardware qualification is claimed.
+- Read-only source and installed inspections preserve
+  **399 source files** and
+  **14 protected review/report records**,
+  configured model files, saved scores and the existing export. Assessment revision
+  63 and review revision 109
+  remain unchanged. Existing assistant judgments retain their attribution.
+- The explicitly selected collection was also previewed through both source and
+  installed code in existing-caption and offline-model modes, recorded separately
+  in `actual-preview-source.json` and `actual-preview-installed.json`. Stable
+  readiness facts agree and source/application-root bytes remain unchanged;
+  reported free capacity remains a point-in-time observation.
+
+Preview performs no fetch, inference, repair, publication, job creation,
+registration, logging, cache mutation or permission changes. Observations can
+become stale; execution-time source, model, saved-job and artifact checks remain
+authoritative. Generated and installed checks establish neither model quality,
+training readiness nor human dataset acceptance. Actual inspection performed no
+inference, publication, trainer run or acceptance. Existing M4 human acceptance
+and dependent M5/M6 tasks remain separately open; no commit, push or hosted CI
+run is claimed.
+
+### Workflow handoff
+
+DP03 is completed. All 109 finding IDs, original priorities and earlier completion
+entries survive. The next bounded TODO batch is **NF14 storage inventory**, an
+M1-origin source enabler for directory-to-dataset storage and recovery clarity.
+Inspect explicitly registered workspaces and application-owned roots read-only;
+distinguish ownership, references, logical/allocated/unknown bytes and protect
+backups, unverified artifacts and concurrent work. Cleanup and retention mutation
+are outside this batch. QOL12 progress, QOL13 copy controls, SC05 typed records,
+SC06 readers, QOL15 accessibility and SC08 extraction remain queued.
+No replacement IDENTIFIED cycle has begun.
+
+<a id="immutable-configuration-0270"></a>
+
+## Immutable validated configuration — 0.27.0 — 2026-11-14
+
+Completed **SC12** in the existing cycle. Validated caption settings now own
+immutable tag/phrase collections, copied read-only threshold mappings and nested
+subset-rule values. Changing constructor inputs after construction cannot change
+an existing validated configuration. The root configuration rejects incorrectly
+typed nested settings; constructing or replacing a settings value retains its
+validation. Source-path and unrelated schema policy remain unchanged.
+
+One explicit `config_values` serializer returns a detached dictionary/list tree
+with the established field order, scalar types and Path values. Preparation
+checkpoints/TOML, rule identities, saved caption rules and tagging publication use
+that boundary. Caption and explanation responses retain ordinary mutable JSON
+arrays detached from the settings. Existing TOML syntax, historical job/rule
+interpretation, tag ordering, normalization and deterministic hashes survive.
+The shared durable JSON writer and caller transaction ownership remain in place.
+See [immutable configuration](IMMUTABLE-CONFIGURATION.md) for the API contract.
+
+### Original scheduled tasks, completed
+
+- [x] **SC12 — retain immutable validated configuration values.** Normalize
+  mutable collections and nested rules into immutable values or defensive
+  representations, so input aliases and direct or nested mutation cannot alter
+  an existing validated configuration. Preserve accepted TOML/configuration
+  syntax, validation behavior and values used by preparation, tagging, captions
+  and export. Keep new settings and unrelated schema changes out of this batch.
+- [x] **SC12 — preserve explicit serialization and recorded identities.** Route
+  configuration consumers and checkpoint/TOML serializers through compatible
+  conversions for immutable values. Preserve saved job/configuration roundtrips,
+  deterministic settings hashes and interpretation of valid historical rules;
+  constructing a changed configuration must produce a separately validated value.
+  Retain caller transaction ownership and the shared durable JSON writer.
+- [x] **Qualify and archive the bounded batch.** Exercise caller aliasing,
+  direct/nested mutation, accepted and rejected values, TOML/job roundtrips and
+  deterministic settings hashes on generated fixtures. Verify representative
+  preparation/caption/export consumers and installed-package behavior. Preserve
+  source/evidence bytes and human acceptance, archive the original tasks and
+  replenish TODO in PLAN order. Broader SC05 typed records, SC06 schema-reader
+  work, QOL15 accessibility and SC08 extraction remain queued.
+
+
+### Verification and preserved evidence
+
+The complete receipt is `.cache/immutable-config-20261114/result.json`.
+Short qualification filenames below are relative to
+`.cache/immutable-config-20261114/`; repository source paths retain their normal
+meaning. The frozen 0.27.0 runtime payload is `ce2aa3320763e5624dba5527b06d1f0f5f2072d055b136c92d8aa839300844eb`.
+The starting checkout already contained the qualified, uncommitted 0.26.0 delivery;
+`before.json`, `baseline.json` and `before/` preserve that state independently of
+Git HEAD `e3a16eb33d5469fe7cef5e56a7a24e8c20861384`. Earlier completion entries, development attempts
+and superseded probe receipts remain historical evidence.
+`tests-result.json` retains an initial focused harness failure
+(233 passed, 1 failed): the test treated
+nested trace-detail objects as direct arrays. Its correction checks the actual
+required/forbidden/expected arrays; no runtime change was made for that failure.
+Earlier pre-root-guard tests and probe receipts remain separate from the final
+qualified configuration contract.
+
+- Full source regression: **1857 passed, 16 skipped**,
+  counted from JUnit and matched to collection. Lint and formatting checks pass.
+  Runtime, tests and installed smoke inputs remain bound to the frozen manifest.
+- The installed wheel passes **160 CLI command checks**, existing HTTP
+  contracts and **9 grouped
+  `immutable_configuration` checks**.
+  Generated fixtures exercise input aliases, direct/nested mutation, validated
+  replacements, detached serialization, TOML/job roundtrips, saved-rule replay and
+  representative preparation/caption/export consumers. Source, wheel, installed
+  runtime and final source archive agree; the archive includes current tests and guides.
+- **9 independent generated assertions** pass.
+  The preserved 0.26.0 source supplies golden settings/rule hashes, exact TOML
+  bytes, caption/trace output and saved-rule interpretation. They match the final
+  implementation. The independent source, installed and final-document reviews
+  remain separate from the implementation tests. No new rendered UI claim is added.
+- Read-only source and installed inspections preserve
+  **399 source files** and
+  **14 protected review/report records**,
+  configured model files, saved scores and the existing export. Assessment revision
+  63 and review revision 109
+  remain unchanged. No actual inference, publication, trainer run or acceptance
+  was performed; existing assistant judgments retain their attribution.
+
+This is ordinary Python API immutability with local source, generated-fixture and
+installed-package qualification. Deliberate reflection or `object.__setattr__`
+can bypass ordinary frozen Python objects and is outside this contract. Hosted
+CI, additional native platforms, model quality and human dataset acceptance require
+their own evidence. Existing M4 human acceptance and dependent M5/M6 tasks remain
+separately open; no commit, push or hosted run is claimed.
+
+### Workflow handoff
+
+SC12 is completed. All 109 finding IDs, original priorities and earlier completion
+entries survive. The next bounded TODO batch is **DP03 readiness preview**, an
+M1-origin source enabler for directory-to-dataset clarity and current M4 review.
+It is a read-only check of the chosen source, captions, model and destinations,
+with bounded storage evidence and exact next commands. Broader NF14 storage
+inventory/cleanup, QOL12 progress, QOL13 copy actions, SC05 typed records, SC06
+readers, QOL15 accessibility and SC08 extraction remain queued.
+No replacement IDENTIFIED cycle has begun.
+
+<a id="durable-json-0260"></a>
+
+## Durable JSON writes — 0.26.0 — 2026-11-14
+
+Completed **SC04** in the existing cycle. Model metadata, operations, review,
+settings and other existing atomic-JSON callers now share one dependency-light
+implementation. UTF-8 encoding, sorted keys, indentation, accepted JSON values
+and the final LF are preserved. The legacy import locations remain compatible;
+they no longer carry separate writer implementations.
+
+The writer creates its own temporary file beside the destination, flushes and
+synchronizes its completed contents, closes it and then replaces the destination.
+Failures preserve the original exception. Failures before replacement preserve
+the previous destination; cleanup is limited to the invocation's owned temporary
+file and descriptor. If cleanup cannot finish, the failure identifies the retained
+temporary path. Once replacement begins, a caught exception reports an unconfirmed
+outcome and leaves the pending pathname untouched: replacement may have succeeded,
+and another invocation may have reused that name. Inspect the target and pending
+path before retrying; no rollback or automatic retry is performed.
+Caller locks, revision checks and transaction ownership remain with
+their operations. See [durable JSON writes](DURABLE-JSON.md) for the contract.
+
+### Original scheduled tasks, completed
+
+- [x] **SC04 — use one durable atomic JSON primitive.** Reconcile the two writers
+  and route production callers through one dependency-light implementation.
+  Preserve existing JSON encoding, ordering, trailing newline and accepted value
+  semantics, destination replacement and operation metadata. Retain necessary
+  import compatibility without leaving a second implementation. Keep SC12's
+  immutable-configuration contract separate and queued.
+- [x] **SC04 — make write failures recoverable.** Define temporary-file ownership,
+  cleanup and error context for serialization, write, flush, synchronization and
+  replacement failures. Preserve the previous destination on a failed publication,
+  retain the original failure when cleanup also fails, and identify any retained
+  temporary file without treating it as a completed operation. Use bounded local
+  recovery; do not overwrite unrelated artifacts or imply power-loss durability.
+- [x] **Qualify and archive the bounded batch.** Inject the failure stages above
+  into generated fixtures and verify destination bytes, owned temporary-file
+  cleanup or explicitly reported retention, successful retry and deterministic
+  serialization. Exercise representative model/operation and review/settings
+  callers plus installed-package behavior. Preserve source/evidence bytes and
+  human acceptance, archive the original tasks and replenish TODO in PLAN order.
+  SC12, broader QOL15 accessibility work and SC08 service extraction remain queued.
+
+
+### Verification and preserved evidence
+
+The complete receipt is `.cache/durable-json-20261114/result.json`.
+The frozen 0.26.0 runtime payload is `04a7d146fc060b7379cd4f9f18da7b3934ee063cc41cdc84777345ed49c0719d`.
+The starting checkout already contained the qualified, uncommitted 0.25.0 delivery;
+`before.json`, `baseline.json` and `before/` preserve that state independently of
+Git HEAD `e3a16eb33d5469fe7cef5e56a7a24e8c20861384`. Previous completion entries and failed runs remain
+historical evidence. This phase retains its own failed development attempts and
+their subsequent corrections. In particular, `candidate-01/` preserves the first
+candidate and intentionally stopped regression, while `post-replace-interruption.json`
+records the independent reproduction that prompted the conservative replacement
+boundary correction. The final independent boundary checks preserve both the
+published destination and a foreign file reusing the former pending name.
+
+Another full-suite attempt stopped during fixture setup with `WinError 5` at
+replacement of `job.json`; its cause is not established. The
+`full-suite-attempt-02/manifest.json` binds its four logs and ten retained fixture
+files. The pending JSON recorded `running`, while the caller's subsequent write
+to the same destination succeeded and recorded `failed`. This failed attempt
+remains separate from the final passing regression below.
+
+A subsequent complete run reported 1798 passes, 16 skips and one failure in a
+legacy review-history assertion that expected replacement errors to remove the
+pending file. `test-contract-transition/` preserves that run, its original test
+manifest and the previously installed audit. Only `tests/test_review_history.py`
+was corrected to verify conservative retention, unchanged saved state and an
+explicit retry. `test-contract-transition.json` binds the exact test-only change
+and unchanged runtime, smoke, package metadata and lockfile. The installed
+qualification is reused for those identical bytes; the final source regression
+uses the revised test manifest and the final source archive includes that test.
+
+- Full source regression: **1799 passed, 16 skipped**,
+  counted from JUnit and matched to collection. Lint and formatting checks pass.
+  Runtime, tests and installed smoke inputs remain bound to the frozen manifest.
+- The installed wheel passes **160 CLI command checks**, existing HTTP
+  contracts and **12 grouped `durable_json` checks**.
+  Generated probes cover writer failures, destination preservation, bounded cleanup/retention,
+  deterministic serialization, retry and representative production callers.
+  Installed resources match the source; final wheel/source-archive parity includes
+  current tests and guides. Generated writes are confined to isolated fixtures.
+- **15 independent generated assertions** pass,
+  with a separate source and installed evidence review. The shared writer preserves
+  existing callers' exception and serialized-artifact contracts. No rendered UI
+  claim is added for this storage implementation change.
+- Read-only source and installed inspections preserve
+  **399 source files** and
+  **14 protected review/report records**,
+  configured model files, saved scores and the existing export. Assessment revision
+  63 and review revision 109
+  remain unchanged. No actual inference, publication, trainer run or acceptance
+  was performed; existing assistant judgments retain their attribution.
+
+This is local source, generated-fault and installed-package qualification.
+File synchronization and same-directory replacement do not establish power-loss
+durability, parent-directory synchronization or concurrent-writer coordination.
+Hosted CI, other native platforms, model quality and human dataset acceptance
+require their own evidence. The batch does not claim a commit, push or hosted run.
+Existing M4 human acceptance and dependent M5/M6 tasks remain separately open.
+
+### Workflow handoff
+
+SC04 is completed. All 109 finding IDs, original priorities and earlier completion
+entries survive. The next bounded TODO batch is **SC12 immutable configuration**,
+an M1-origin source enabler for reproducible preparation and current M4 review.
+It prevents caller aliases and nested mutation from altering validated settings,
+while preserving explicit serialization and saved identities. Broader SC05 typed
+records, SC06 reader work, QOL15 accessibility and SC08 extraction remain queued.
+No replacement IDENTIFIED cycle has begun.
+
+<a id="qualification-navigation-0250"></a>
+
+## Qualification navigation — 0.25.0 — 2026-11-14
+
+Completed **QOL19** in the existing cycle. Outstanding pilot work and qualification
+issues now lead to their exact evidence through the existing image reviewer,
+training receipt selector and publication/change views. Navigation is read-only;
+it does not save an assessment, start an import or publish a new snapshot.
+
+Pilot queues retain the selected report and exact image/path/content identities,
+with separate unassessed and needs-attention states and human, assistant and legacy
+attribution. Target reads bind the assessed state; stale or unavailable targets
+remain explicit instead of silently opening another image. Receipt and change
+actions retain their export, trainer pin, receipt or report/review identity and
+reuse the existing detailed evidence. Dirty edits, pending reads and late replies
+cannot silently replace a current editor or navigation target. See
+[qualification navigation](QUALIFICATION-NAVIGATION.md).
+
+### Original scheduled tasks, completed
+
+- [x] **QOL19 — navigate exact pilot work from its summary.** Add deliberate
+  navigation from unassessed and needs-attention pilot counts to the corresponding
+  images in the selected QA snapshot. Bind each target to its report, pilot
+  membership, content identity and current assessment state; keep unassessed,
+  needs-changes/rejected and reviewer-kind evidence distinct. Reuse the image
+  reviewer and its filters without interpreting assistant judgments as human
+  acceptance or changing a judgment merely by opening it.
+- [x] **QOL19 — connect qualification issues to existing evidence views.** Provide
+  direct actions for the relevant failed/current trainer receipt and changed
+  snapshot using existing receipt, publication/change and image-review controls.
+  Retain exact export/receipt/pin and report/review identity; explain missing,
+  historical or stale targets instead of silently selecting another artifact.
+  Preserve dirty edits, pending requests and predictable keyboard focus. Do not
+  start an import, publish, repair, overwrite a judgment or create a parallel
+  qualification dashboard as a side effect of navigation.
+- [x] **Qualify and archive the bounded batch.** Verify mixed human/assistant and
+  legacy attribution, empty queues, missing/stale targets, differing snapshots
+  with shared source names, delayed replies and dirty/busy guards. Exercise
+  installed and rendered navigation to exact pilot members, receipts and changes;
+  check source/evidence preservation and keyboard recovery. Keep human acceptance
+  separate, archive the original tasks and replenish TODO in PLAN order. Broader
+  QOL15 accessibility work and SC08 service extraction remain queued.
+
+
+### Verification and preserved evidence
+
+The complete receipt is `.cache/qualification-navigation-20261114/result.json`.
+The frozen 0.25.0 runtime payload is `c9866c8458a99124a617ab7c10416f8ece6aa19a8fdff21203e286f684316eb5`.
+The starting checkout already contained the qualified, uncommitted 0.24.0 delivery;
+`before.json`, `baseline.json` and `before/` preserve that state independently of
+Git HEAD `e3a16eb33d5469fe7cef5e56a7a24e8c20861384`. Earlier failed runs and qualification limits remain
+in their historical entries; the new phase retains its own development attempts.
+
+- Full source regression: **1746 passed, 16 skipped**,
+  counted from JUnit and matched to collection. Lint and formatting checks pass.
+  The runtime, tests and installed smoke script remain bound to the frozen inputs.
+- The installed wheel passes **160 CLI command checks** and its HTTP
+  contracts. Qualification navigation specifically records
+  **17 read-only HTTP requests**, including exact target
+  identity and stale/unavailable recovery. Installed resources match the source;
+  final wheel/source-archive parity includes current tests and guides.
+- The **67 navigation contract/controller cases** and
+  **26 independent generated probes** pass.
+  Installed browser navigation, draft preservation and recovery checks pass.
+  Screenshot capture did not succeed; no pixel-layout review is claimed.
+  `browser-qualification.json` records the actual interactions and their limits.
+  Generated qualification judgments are assistant fixture evidence, separate from
+  actual collection records and human acceptance.
+- Read-only source and installed inspections preserve
+  **399 source files** and
+  **14 protected review/report records**,
+  configured model files, saved scores and the existing export. Assessment revision
+  63 and review revision 109
+  remain unchanged. No actual inference, publication, trainer run or acceptance
+  was performed.
+
+This is local source/installed/browser functional qualification. Hosted CI,
+physical-device qualification, model quality and human dataset acceptance require
+their own evidence. The batch does not claim a commit, push or hosted rerun.
+Existing M4 human acceptance and dependent M5/M6 tasks remain open and separately
+attributed; assistant assessments never satisfy the human requirement.
+
+The first owned browser helper stopped on a Windows `PermissionError` while
+reading its control file. The failed attempt, original helper and request histories
+remain in `browser-attempt-01/`; it is not a passing receipt. A resumed helper
+reused the same generated fixture, preserved the earlier ledgers and completed
+the remaining checks. `browser-resume-server-result.json` records that recovery.
+The application runtime remained frozen throughout this phase-only repair.
+
+### Workflow handoff
+
+QOL19 is completed. All 109 finding IDs, original priorities and earlier completion
+entries survive. The next bounded TODO batch is **SC04 durable JSON writes**, an
+M1-origin source enabler for reliable preparation and current M4 review. It unifies
+the existing writers and qualifies failure preservation and cleanup. SC12's
+immutable-configuration work, broader QOL15 accessibility and SC08 service
+extraction remain queued. No replacement IDENTIFIED cycle has begun.
+
+<a id="pair-inspection-0240"></a>
+
+## Full-resolution pair inspection — 0.24.0 — 2026-11-13
+
+Completed **QOL05** in the existing cycle. Live pairs now expose checked native-size
+image responses bound to each exact source path and SHA-256. Full-resolution
+delivery decodes original source bytes into orientation-correct RGBA PNGs in
+memory, retaining spatial resolution and alpha under configured byte/pixel limits.
+Exact aliases retain separate path identities. Missing, changed, undecodable or
+multi-frame content is rejected; a published QA/export image is never substituted
+for an unavailable original. Legacy bounded JPEG previews remain supported.
+
+Pair inspection provides per-side Fit and 100% views, zoom/pan, whole-image context
+maps, Fit both images and optional synchronization. At 100%, one decoded image
+pixel maps to one browser CSS pixel; this is not an original-file, high-bit-depth
+or colorimetric-fidelity claim. Synchronized manual views share scale and normalized
+center, bounded independently per side; Fit uses each side's viewport. Local
+keyboard inspection preserves pair navigation/save shortcuts outside the viewport.
+Resize, delayed loads and retry retain the correct image identity, view and draft;
+selecting another pair resets its views. Inspection does not save a judgment or
+write a derivative. See [pair inspection](PAIR-INSPECTION.md),
+[pair review](PAIR-REVIEW.md) and [relationship recovery](RELATIONSHIP-CONFLICTS.md).
+
+### Original scheduled tasks, completed
+
+- [x] **QOL05 — provide source-bound full-resolution pair pixels.** Add the bounded
+  pair-image delivery needed for true original-pixel inspection, binding each side
+  to its selected source path and content hash. Preserve exact aliases, decode
+  limits, orientation and transparency. Reject missing, changed or undecodable
+  source content with retryable feedback; do not substitute a published QA image
+  or write source files, derivatives, judgments or history during inspection.
+- [x] **QOL05 — add usable pair zoom and pan.** Provide per-side fit and actual-pixel
+  inspection, zoom/pan and optional synchronization, with a clear whole-image reset
+  and context. Preserve dirty edits, pair/revision identity, keyboard save/navigation
+  and conflict recovery. Handle delayed image loads and failed retries without
+  showing another pair's pixels; make pointer and keyboard controls and focus
+  predictable across different image dimensions and narrow windows. Broader QOL15
+  accessibility work and SC08 service extraction remain queued.
+- [x] **Qualify and archive the bounded batch.** Verify differing sizes/aspect
+  ratios, exact aliases, orientation/transparency, source drift, missing/decode
+  failures, retry and stale image responses. Exercise installed image delivery and
+  rendered pointer/keyboard zoom, pan, synchronization and reset while retaining
+  drafts and existing review recovery. Keep source/evidence preservation and human
+  acceptance separate, archive the original tasks and replenish TODO in PLAN order.
+
+
+### Verification and preserved evidence
+
+The complete receipt is `.cache/pair-inspection-20261113/result.json`. The frozen
+0.24.0 runtime payload is `d110be34678094c146eff22f16b63fbfc5bc7b6844e069ba8b9c40046c9da5f4`.
+The starting checkout already contained the qualified, uncommitted 0.23.0 delivery;
+`before.json`, `baseline.json` and `before/` preserve that state independently of
+Git HEAD `e3a16eb33d5469fe7cef5e56a7a24e8c20861384`.
+
+Candidate 01 was superseded after the installed browser exposed native focus loss
+when a focused Retry control was disabled. The localized correction transfers
+focus to the stable viewport before retry disables its control, and when a focused
+zoom control becomes disabled at a zoom limit; it preserves any later user focus.
+The original **154 frozen inputs** survive in `candidate-01/`,
+bound by `qualification-candidate-01.json`. Its full suite was intentionally
+interrupted before completion and is **not a passing regression receipt**.
+`candidate-01-disposition.json` retains the incomplete browser findings and original
+logs. Only the corrected payload's fresh full-suite, `build-02` and `package-02`
+receipts and its `installed-02` environment qualify this completion.
+
+- Full source regression: **1679 passed, 16 skipped**,
+  counted from JUnit, with explicit UTF-8 and a fresh short repository-local
+  temporary root. Lint and formatting checks pass. Runtime, tests and the installed
+  smoke script remain bound to the qualified source snapshot.
+- The installed wheel passes **160 CLI command checks** plus its HTTP
+  contracts. QOL05 specifically records **24 read-only HTTP
+  requests**, checking native dimensions and decoded pixels, orientation/alpha,
+  exact aliases, request/byte/pixel guards, source drift, unavailable content and
+  retry. Source/artifact/review/home bytes and the fixture's review revision remain
+  unchanged. Installed resources match the source; final wheel/source archive
+  parity includes current tests and guides.
+- Installed browser inspection, focus and recovery checks pass.
+  Screenshot capture did not succeed; no pixel-layout review is claimed.
+  `browser-qualification.json` records the actual interactions and limits. All
+  qualification data belongs to generated assistant fixtures, separate from actual
+  collection evidence and human acceptance.
+- The **30 native-image/HTTP cases**, **32 complete-controller
+  inspection cases** and **30 independent generated
+  probes** pass. Independent review covers source/pixel identity, decode bounds,
+  view synchronization, draft preservation and stale-response recovery. Baseline
+  failures and corrected harness invocations remain in the phase logs; only final
+  successful receipts qualify the delivery.
+- Read-only source and installed inspections preserve
+  **399 source files** and
+  **14 protected review/report records**,
+  configured model files, saved scores and the existing export. Assessment revision
+  63 and review revision 109
+  remain unchanged. No actual inference, publication, trainer run or acceptance was
+  performed. Browser view changes and isolated browsing preferences are not review
+  judgments; no source derivative or review-history write is implicit in inspection.
+
+This is local source/installed/browser functional qualification, not hosted CI
+success, a global installation, physical-device or high-bit-depth display
+qualification, model-quality qualification or human dataset acceptance. Prior
+failed runs and hosted-CI limitations remain in their historical entries. This
+batch does not claim a commit, push or hosted rerun. Original M4 acceptance and
+dependent M5/M6 tasks remain open and separately attributed.
+
+### Workflow handoff
+
+QOL05 is completed. All 109 finding IDs and earlier completion entries survive.
+The next bounded TODO batch is **QOL19 qualification navigation**, an M6-origin
+source enabler for current M4 review: reach exact outstanding pilot images,
+relevant receipts and changed-snapshot evidence through
+existing review surfaces, preserving identity, edits and acceptance attribution.
+Broader QOL15 accessibility and SC08 service extraction remain queued. No
+replacement IDENTIFIED cycle has begun.
+
+<a id="relationship-conflicts-0230"></a>
+
+## Relationship-conflict explanations — 0.23.0 — 2026-11-13
+
+Completed **CF03** in the existing cycle. Rejected relationship judgments now name
+the disputed distinct pair and a deterministic shortest connecting exact-byte or
+related path, including full source paths/content hashes and attempted, saved or
+inventory origin. The witness records its inventory and review revision; it does
+not claim a fresh reread of every intermediate source file. Existing graph
+semantics, inactive records, revision checks and rejection without evidence writes
+remain intact.
+
+CLI text/JSON, the review API and guarded history restoration expose the same
+explanation; stale revision rejection remains separate. Pair review preserves the
+rejected draft, focuses recovery feedback and shows the exact conflict. Explicit
+discard-and-inspect actions read a saved edge and replace the draft only after a
+successful identity-checked comparison. Failed reads preserve edits and explanation;
+exact-only conflicts offer no fabricated editable edge. No decision is changed
+automatically. See [relationship conflict recovery](RELATIONSHIP-CONFLICTS.md) and
+[pair review](PAIR-REVIEW.md).
+
+### Original scheduled tasks, completed
+
+- [x] **CF03 — explain the exact relationship conflict.** Return a deterministic
+  witness naming the disputed distinct pair and the connecting exact-byte or
+  related path, with source paths and content identities. Distinguish the attempted
+  relationship from saved edges. Preserve existing graph semantics, revision
+  checks, historical inactive records and rejection without writes.
+- [x] **CF03 — surface actionable conflict recovery.** Present the witness through
+  existing CLI/API and pair-review feedback so the reviewer can locate a saved
+  relationship to reconsider, or identify an exact-byte identity conflict with no
+  editable relationship edge. Keep unsaved edits and keyboard recovery usable;
+  never automatically clear, reset or change a judgment. Broader SC08 relation-service
+  extraction remains queued unless a bounded prerequisite is explicitly scheduled.
+- [x] **Qualify and archive the bounded batch.** Verify direct and multi-hop
+  contradictions, exact aliases, competing paths, stale content and revisions,
+  deterministic output and unchanged evidence on rejection. Exercise installed CLI
+  and rendered pair recovery on generated fixtures; keep human acceptance separate,
+  archive the original tasks and replenish TODO in PLAN order.
+
+
+### Verification and preserved evidence
+
+The complete receipt is `.cache/relationship-conflicts-20261113/result.json`. The
+frozen 0.23.0 runtime payload is `5a413316633c4c45c6806217a7f8ed06c733b9a8095d4fd256b3df805c211e2e`.
+The starting checkout already contained the qualified, uncommitted 0.22.0 delivery;
+`before.json`, `baseline.json` and `before/` preserve it independently of Git HEAD
+`e3a16eb33d5469fe7cef5e56a7a24e8c20861384`.
+
+- Full source regression: **1617 passed, 16 skipped**,
+  counted from JUnit, with explicit UTF-8 and a fresh short repository-local
+  temporary root. Lint and formatting checks pass. Runtime, tests and the installed
+  smoke script remain bound to the qualified source snapshot.
+- The installed wheel passes **160 CLI command checks** plus its HTTP
+  contracts. CF03 specifically records **10 HTTP requests**,
+  deterministic graph rejection, CLI text/JSON, stale revision/content guards,
+  protected bytes and guarded restore rejection. Installed resources match the
+  source; final wheel/source archive parity includes current tests and guides.
+- Installed browser DOM, keyboard/pointer, focus and conflict-recovery checks pass.
+  Screenshot capture did not succeed; no pixel-layout review is claimed.
+  `browser-qualification.json` records the actual observations and limits. All
+  qualification judgments belong to generated assistant fixtures, separate from
+  actual collection evidence and human acceptance.
+- The **21 complete-controller conflict cases** and
+  **13 independent generated probes** pass.
+  Independent review also checks graph semantics, witness identity/origin binding,
+  draft preservation and saved-edge recovery. Baseline failures, failed harness
+  invocations and lint corrections remain retained in the phase logs; only the
+  final successful receipts qualify the delivery.
+- Read-only source and installed inspections preserve
+  **399 source files** and
+  **14 protected review/report records**,
+  configured model files, saved scores and the existing export. Assessment revision
+  63 and review revision 109
+  remain unchanged. No actual inference, publication, trainer run or acceptance was
+  performed. Existing coordination lockfiles and ordinary CLI diagnostic logs may
+  be created during rejected operations; preservation claims concern source,
+  published artifacts and review/history evidence bytes.
+
+This is local source/installed/rendered functional qualification, not hosted CI
+success, a global installation, model-quality qualification or human dataset
+acceptance. The prior hosted CI failure and local setup fix remain recorded in
+0.21.0; this batch does not claim a commit, push or hosted rerun. Original M4
+acceptance and dependent M5/M6 tasks remain open and separately attributed.
+
+### Workflow handoff
+
+CF03 is completed. All 109 finding IDs and earlier completion entries survive.
+The next bounded TODO batch is **QOL05 pair inspection**, an M2-origin source enabler
+for M4 review: checked full-resolution pair delivery, fit/actual-pixel zoom/pan and
+optional synchronization while preserving review identity and edits. It precedes
+QOL19 qualification navigation in PLAN order. Broader QOL15 accessibility and SC08
+service extraction remain queued. No replacement IDENTIFIED cycle has begun.
+
+<a id="pair-keyboard-0220"></a>
+
+## Pair-review keyboard actions and focus — 0.22.0 — 2026-11-13
+
+Completed **QOL04** and the **localized QOL15 pair-review focus contract** in the
+existing cycle. Previous/next pair controls and discoverable J/K, arrow, S and N
+shortcuts share guarded actions with ordinary Save and Save and next. Typing,
+modifiers, composition, repeat, pending work and invalid targets suppress shortcuts;
+unsaved edits prevent navigation. Existing image and label shortcuts remain intact.
+
+Save and next binds the successor to the current filtered order and review revision,
+including the 20-item page boundary and removal of a saved pair from its filter.
+Failed saves retain edits. Successful saves followed by read failures are explicitly
+reported as saved, with read-only recovery. Changed revisions or missing successor
+identities stop automatic advancement. Manual comparisons retain ordinary Save.
+Pair navigation and error/retry paths deliberately manage focus and status feedback.
+See [pair review](PAIR-REVIEW.md) for controls and recovery boundaries.
+
+### Original scheduled tasks, completed
+
+- [x] **QOL04 — pair-review keyboard and save-and-next actions.** Add discoverable
+  keyboard navigation and explicit save-and-next for the current pair queue.
+  Reuse the same eligibility checks for buttons, form submission and shortcuts;
+  suppress shortcuts while typing and during loading/saving or an invalid target.
+  Advance only after a successful save, handling the last item and changed filters
+  without silently skipping or duplicating decisions. Preserve existing image and
+  label shortcuts and unsaved pair edits.
+- [x] **QOL04 + localized QOL15 — predictable pair focus and feedback.** Make the
+  new pair actions and shortcut help keyboard reachable, label their purpose, and
+  retain or move focus deliberately after save, navigation, failure and retry.
+  Announce the actual outcome without falsely reporting a save after a conflict or
+  failed queue reload. Limit this batch to the pair flow; broader QOL15 accessibility
+  audit and other-panel focus work remain queued.
+- [x] **Qualify and archive the bounded batch.** Test keyboard/button eligibility,
+  dirty forms, stale replies, conflicts, save failure and first/last/filtered queue
+  navigation. Verify the installed rendered pair workflow by keyboard and pointer,
+  including focus recovery and preserved evidence. Record source, installed and
+  visual limits separately from full accessibility or human acceptance; archive
+  results in COMPLETED and replenish TODO in PLAN order.
+
+
+### Verification and preserved evidence
+
+The complete receipt is `.cache/pair-keyboard-20261113/result.json`. The frozen
+0.22.0 runtime payload is `13165cdc998bd6522e645d1a78200942f61af4f86a2a3273a6d569b329a2ebed`.
+The starting checkout already contained the qualified, uncommitted 0.21.0 delivery;
+`before.json`, `baseline.json` and `before/` preserve that state independently of
+Git HEAD `e3a16eb33d5469fe7cef5e56a7a24e8c20861384`.
+
+- Full source regression: **1581 passed, 16 skipped**;
+  exact collection is checked against JUnit, with explicit UTF-8 and a fresh short
+  repository-local temporary root. Lint and formatting checks pass. Qualification
+  freezes runtime, tests and the installed smoke script.
+- The installed wheel passes **154 CLI command checks** and the generated
+  pair HTTP contract, including 21 pairs, page boundaries, guarded saves, stale
+  revisions, invalid reasons and preserved history. Installed resources match the
+  source; final wheel/source archive parity also covers current tests and guides.
+- Installed browser DOM, keyboard/pointer, focus and fault-recovery checks pass.
+  All three screenshot attempts failed; **no pixel-layout review is claimed**.
+  `browser-qualification.json` records observations and limits. Five generated UI
+  judgments and one concurrent test edit remain separate from actual collection
+  or human judgments; the unchanged save adds no history.
+- The 24 focused controller cases and 18 independent probes pass. Independent
+  review found and verified fixes for same-revision saves and stale cross-page
+  navigation. `independent-review.json` retains the failed cases and final evidence.
+  The first full-suite attempt was stopped after 35.9 seconds to correct the new
+  test harness's formatting and line lengths; the final run uses a fresh root.
+  Prior logs, fixture corrections and the interruption receipt remain preserved.
+- Read-only source and installed inspections preserve **399 source files** and
+  **14 protected review/report records**, configured model files, saved scores and
+  the existing export. Assessment revision 63 and review revision 109 are unchanged.
+  No actual inference, publication, trainer run or acceptance was performed.
+
+Broader QOL15 accessibility, screen-reader and other-panel focus work remain queued.
+This is local source/installed/rendered functional qualification, not hosted CI success, a
+global installation, model-quality qualification or human dataset acceptance.
+The prior hosted CI failure and local setup fix remain recorded in 0.21.0; this
+batch does not claim a commit, push or hosted rerun. Original M4 acceptance and
+dependent M5/M6 tasks remain open and separately attributed.
+
+### Workflow handoff
+
+QOL04 is completed; QOL15 returns to queued for its broader remainder. All 109
+finding IDs and earlier completion entries survive. The next bounded TODO batch is
+**CF03 relationship-conflict witnesses**, a source-backed M2-origin enabler for M4
+review. It precedes wider pair inspection and qualification navigation in the
+existing source priority order. SC08 broader service extraction stays queued.
+No replacement IDENTIFIED cycle has begun.
+
+<a id="publication-reconnect-0210"></a>
+
+## Publication reconnect and response ordering — 0.21.0 — 2026-11-13
+
+Completed **QOL21** and the **localized SC15 publication request contract** in the
+existing cycle. Refresh review status sits outside the disabled mutation fieldset.
+Initial-load, polling and submission failures leave an explicit read-only reconnect
+route; local draft settings and last displayed output links remain available.
+Saved job settings restore only before local edits, including edits made before a
+first successful load. Whole-page reloads still discard unsaved browser form edits.
+
+Publication-local request generations and owned timers reject stale successes and
+errors across load, start and poll. A separate pending-submission guard prevents a
+newer read from enabling another write. An overlapping submit settles through a
+fresh read-only reconciliation; reconnect never retries a POST. Existing durable
+attempt identity, revision conflicts, backend locks and stage reuse are unchanged.
+See [publication recovery](PUBLICATION-RECOVERY.md) for the same-address reconnect
+boundary and opening the new address after a normal reviewer restart.
+
+### Original scheduled tasks, completed
+
+- [x] **QOL21 — keep publication reconnect reachable.** Keep explicit refresh or
+  reconnect available independently of disabled publication mutation controls.
+  Recover after failed initial load, polling failure and a restored local server;
+  preserve unsaved settings, job identity, output links and actionable diagnostics.
+  Reconnecting must not start or duplicate a publication.
+- [x] **QOL21 + localized SC15 — order publication responses.** Fence overlapping
+  load/start/poll responses and timers so a delayed success or error cannot replace
+  newer readiness, settings or job state. Preserve backend locking, exact revision
+  conflicts and existing restart/resume semantics. Limit shared request handling
+  to this publication flow; broader SC15 panel abstraction remains queued.
+- [x] **Qualify and archive the bounded batch.** Reproduce the retained controller
+  failures, then test delayed/reordered success and error responses, repeated
+  reconnect, saved settings and durable job restoration. Verify installed browser
+  offline/restored-server flow and source/evidence preservation. Run focused/full
+  regressions and relevant installed checks, record exact identity and limits in
+  COMPLETED, reconcile QOL21 and the bounded SC15 portion, then replenish TODO.
+
+
+### Scoped CI qualification enabler — SC19
+
+The prior 0.20.0 hosted run `43330254583` reached pytest on Windows and Linux but
+both jobs failed fixture setup: fresh checkouts had no `.cache` parent for the
+configured `--basetemp .cache/pytest-ci`. No application assertions ran in that
+failed hosted test step. The workflow now explicitly creates the parent in a Bash
+setup step before pytest. `prior-hosted-ci-failure.json` retains both job failures;
+`ci-qualification.json` records the reproduced missing-parent failure, successful
+fresh-directory setup/test and final actionlint validation. This is local workflow
+qualification; hosted success for 0.21.0 is not established. SC19 retains its
+completed source-support scope. The prior 0.20.0 completion entry's pending hosted
+result remains dated history, superseded by this subsequently observed failure.
+
+### Verification and preservation
+
+Evidence is retained in `.cache/publication-reconnect-20261112/`:
+
+- `before.json` preserves the baseline at Git HEAD
+  `e3a16eb33d5469fe7cef5e56a7a24e8c20861384`. Baseline controller/markup probes
+  reproduce ten failures, including older readiness/job replies, expired timers,
+  stale errors, initial saved-setting overwrite and refresh unlocking a pending
+  submission. The completed-POST output URL case is included in
+  `independent-baseline-03.json`; earlier baseline receipts remain intact.
+  Preserved passing behaviors and original failure logs remain intact.
+- Focused full-controller and backend regressions passed. Independent final probes
+  passed all 12 cases. These execute the real JavaScript with
+  generated DOM/deferred requests; browser evidence is recorded separately below.
+- Final frozen full suite: **1557 passed, 16 skipped**, no
+  failures/errors. Ruff and formatting passed for source, tests and scripts.
+  `qualification-start.json` pins runtime, tests and the installed smoke script;
+  runtime payload `5579bb919c4b460882deff02fdd40113ab2a5d5c90355e7435d3f69d7cf73aa4` covers **81 files**.
+- Qualification preserves earlier failures: the broad focused run passed 68 tests
+  with one Windows access-denied fixture setup error; that exact case passed on a
+  fresh shorter path without code changes. The first full invocation was stopped
+  after another fixture setup error. The next stopped at 253 passed / 3 skipped
+  with one Unicode fixture failure because its child interpreter lacked UTF-8
+  mode. `caption-fixture-encoding.json` proves the unchanged exact case fails
+  with default Windows encoding and passes with `-X utf8`, matching CI's UTF-8
+  environment. The final full invocation above uses explicit child UTF-8 mode;
+  initial logs and the failed JUnit report remain preserved separately.
+- Isolated installed **0.21.0** passed **154 CLI command checks** plus the
+  targeted publication HTTP/resource checks recorded under
+  `installed-01/result.json`. Generated two-image publication checks cover exact
+  revision conflict, concurrent start rejection, read-only reconnect, late-stage
+  failure, durable restart/settings/output restoration, explicit stage reuse and
+  completed-request idempotence. Source/report/review evidence is preserved;
+  generated publication attempts and outputs are separately recorded mutations.
+  Byte snapshots exclude only the exact active publication synchronization lock
+  file, whose held Windows handle cannot be read; evidence files are included.
+- `browser-qualification.json` records the installed rendered publication flow,
+  initial failure/reconnect, preserved unsaved settings, a real local server
+  outage during polling, restored durable job/output links and repeated reconnect
+  without another publication. Captured desktop header and initial-failure controls
+  were visually inspected; blank scrolled captures and a later capture failure
+  limit broader layout claims. The
+  phase-only harness retains the same origin/session for the open-page outage;
+  normal reviewer restarts may print a new address. Owned server/workers stopped.
+  Temporary unmarked tabs remain subject to tool-managed turn-end cleanup; a
+  failed verification-navigation error page could not be acquired for explicit
+  closure. Clicking the actual application output link subsequently succeeded.
+- `actual-baseline.json`, `actual-source.json` and `actual-installed.json` retain
+  read-only checks of the selected collection: **399 source files / 564,441,065
+  bytes**, **14 protected records**, model files, saved scores and the existing
+  export remain unchanged. Assessment revision **63**, review revision **109**
+  and assistant attribution survive. No actual publication, inference, import,
+  new judgment or human acceptance was performed.
+- `package-parity.json` binds final source/wheel/sdist/installed bytes and included
+  documentation. `document-validation.json` checks all 109 IDs, task bodies,
+  completion history and local links. `result.json` binds the final evidence.
+
+This is source, generated-fixture, installed-command and bounded rendered-browser
+qualification. It does not establish a full accessibility audit, general platform
+qualification, new trainer/model results or human dataset acceptance. M4 acceptance
+and dependent M5/M6 acceptance stay open; no new IDENTIFIED cycle has begun.
+
+QOL21 is completed. SC15 returns to queued for its broader abstraction remainder,
+with the publication-specific portion linked here. TODO next schedules **QOL04 +
+localized QOL15** pair keyboard/focus work in PLAN order; that batch remains
+unimplemented and broader QOL15 accessibility work remains queued.
+
 <a id="artifact-coherence-0200"></a>
 
 ## Artifact snapshot coherence — 0.20.0 — 2026-11-12

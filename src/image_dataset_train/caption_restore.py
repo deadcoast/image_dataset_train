@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from filelock import FileLock, Timeout
 
-from image_dataset_train.diagnostics import atomic_json
+from image_dataset_train.atomic_json import atomic_json
 from image_dataset_train.inventory import IMAGE_EXTENSIONS, file_sha256
 from image_dataset_train.operations import _finish_commit, _pair_entries, _safe_path
 

@@ -8,12 +8,15 @@ let matched = [], current = 0, group = "", generation = 0;
 let savedReview = null, assessment = null;
 let correctionDirty = false, assessmentDirty = false, conclusionDirty = false;
 let imageAssessmentRevision = null, conclusionRevision = null;
+let pilotProgressRevision = -1;
 let workflowDirty = false;
 let workflowBusy = false;
 let acceptingSubsetProposal = false;
 let reviewRequest = 0, assessmentRequest = 0;
 let reviewBusy = false, assessmentBusy = false, conclusionBusy = false;
 let browsingPreferences = null, browsingActivity = 0;
+let qualificationNavigation = null, qualificationImageQueue = null, qualificationRoutes = null;
+let distributionNavigation = null, distributionImageQueue = null;
 const mediaRequests = new Map();
 const mediaPageNonce = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
 let mediaSequence = 0;
@@ -23,6 +26,92 @@ function status(id, value, error = false) {
   text(id, value);
   $(id).classList.toggle("error", error);
 }
+// Copying observes one displayed value; it never runs an action or changes a draft.
+const copyControls = new Set();
+let copyFeedbackSequence = 0;
+function invalidateCopyFeedback() { copyControls.forEach(control => control.invalidate()); }
+function createCopyControl(button, field, feedback, manualField = false) {
+  let value = "", identity = null, version = 0, pending = false;
+  button.type = "button";
+  field.readOnly = true;
+  field.spellcheck = false;
+  feedback.id ||= "copy-feedback-" + (++copyFeedbackSequence);
+  feedback.setAttribute("role", "status");
+  feedback.setAttribute("aria-live", "polite");
+  button.setAttribute("aria-describedby", feedback.id);
+  function invalidate() {
+    ++version; pending = false;
+    button.disabled = !value;
+    feedback.textContent = ""; feedback.classList.toggle("error", false);
+    if (manualField) field.hidden = true;
+  }
+  const control = {
+    set(next, selected) {
+      value = typeof next === "string" ? next : "";
+      identity = selected;
+      field.value = value;
+      invalidate();
+    },
+    invalidate,
+    dispose() { value = ""; invalidate(); copyControls.delete(control); },
+  };
+  button.onclick = async () => {
+    if (pending || !value) return;
+    const copied = value, selected = identity, ticket = version;
+    const initialFocus = document.activeElement;
+    const current = () => version === ticket && identity === selected && value === copied && button.isConnected !== false;
+    pending = true; button.disabled = true;
+    feedback.textContent = "Copying…";
+    try {
+      if (typeof navigator.clipboard?.writeText !== "function") throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(copied);
+      if (!current()) return;
+      feedback.textContent = "Copied.";
+      feedback.classList.toggle("error", false);
+      if (manualField) field.hidden = true;
+    } catch {
+      if (!current()) return;
+      field.hidden = false;
+      feedback.textContent = "Clipboard unavailable. Select and copy the text below.";
+      feedback.classList.toggle("error", true);
+      const active = document.activeElement;
+      if (active === button || active === field ||
+          (initialFocus === button && active?.tagName === "BODY")) {
+        field.focus(); field.select();
+      }
+    } finally {
+      if (current()) { pending = false; button.disabled = !value; }
+    }
+  };
+  copyControls.add(control);
+  control.set("", null);
+  return control;
+}
+function createPathCopy(container, label) {
+  const path = document.createElement("code"), button = document.createElement("button");
+  const field = document.createElement("textarea"), feedback = document.createElement("span");
+  const actions = document.createElement("div");
+  actions.className = "actions copy-actions";
+  button.textContent = "Copy path"; button.setAttribute("aria-label", "Copy " + label);
+  field.setAttribute("aria-label", label + " to copy");
+  field.className = "copy-fallback"; feedback.className = "muted";
+  actions.append(button, feedback); container.replaceChildren(path, actions, field);
+  const control = createCopyControl(button, field, feedback, true);
+  return {
+    set(value, identity) { path.textContent = value || "Unavailable"; control.set(value, identity); },
+    invalidate: control.invalidate, dispose: control.dispose,
+  };
+}
+const reviewCommandCopy = createCopyControl($("copy"), $("command"), $("copyState"));
+$("reviewShell").value = "powershell";
+function reviewCommand() {
+  const entry = matched[current], shell = $("reviewShell").value;
+  reviewCommandCopy.set(entry?.review_commands?.[shell], entry ? entry.id + ":" + shell : null);
+}
+$("reviewShell").onchange = reviewCommand;
+const reportFolderCopy = createPathCopy($("reportFolder"), "QA report folder");
+reportFolderCopy.set(data.qualification_report?.path, data.qualification_report?.sha256);
+$("reportPaths").hidden = !data.qualification_report?.path;
 function badge(parent, value, warning = false) {
   const el = document.createElement("span");
   el.className = "badge" + (warning ? " finding" : "");
@@ -69,10 +158,12 @@ function lockNavigation() {
   text("reloadAssessment", assessmentDirty ? "Discard assessment edits and reload" : imageAssessmentRevision !== null ? "Reload assessment" : "Retry assessment");
   text("saveNotice", dirty ? "Unsaved edits — save or reload the edited form before changing images." : "");
   browsingPreferences?.locks();
+  qualificationNavigation?.locks();
+  distributionNavigation?.locks();
 }
 
 // One explicit media request at a time; callbacks are bound to the displayed identity.
-function loadReviewMedia(imageId, messageId, retryId, url, isCurrent, description, retry = false) {
+function loadReviewMedia(imageId, messageId, retryId, url, isCurrent, description, retry = false, onState) {
   const request = ++mediaSequence;
   mediaRequests.set(imageId, request);
   const currentRequest = () => mediaRequests.get(imageId) === request && isCurrent();
@@ -90,12 +181,15 @@ function loadReviewMedia(imageId, messageId, retryId, url, isCurrent, descriptio
     pending.onload = pending.onerror = null;
     pending.id = imageId; pending.alt = image.alt; pending.className = image.className;
     pending.hidden = false; image.replaceWith(pending);
-    message.hidden = true; button.hidden = true; button.disabled = false;
+    message.hidden = true;
+    const accepted = onState?.("loaded", pending) !== false;
+    button.hidden = accepted; button.disabled = false;
   };
   pending.onerror = () => {
     if (!currentRequest()) return;
     message.textContent = "Could not load " + description + ". Restore access to the recorded file, then retry.";
     button.disabled = false;
+    onState?.("error");
   };
   pending.src = address.href;
 }
@@ -112,6 +206,8 @@ function imageBrowsingFilters() {
     search: $("search").value, pilot: $("pilot").checked, group};
 }
 function restoreImageBrowsing(last) {
+  qualificationImageQueue = null;
+  distributionImageQueue = null;
   filters.forEach(id => $(id).value = last.filters[id]);
   $("search").value = last.filters.search; $("pilot").checked = last.filters.pilot;
   group = last.filters.group; apply(last.image_id, last.position);
@@ -125,7 +221,9 @@ function matchesImageBrowsing(entry, selected) {
 function apply(preferred, position = 0) {
   ++browsingActivity;
   const selected = imageBrowsingFilters();
-  matched = data.entries.filter(entry => matchesImageBrowsing(entry, selected));
+  matched = distributionImageQueue ? distributionImageQueue.entries :
+    data.entries.filter(entry => qualificationImageQueue ?
+      qualificationImageQueue.ids.has(entry.id) : matchesImageBrowsing(entry, selected));
   const found = matched.findIndex(entry => entry.id === preferred);
   current = found >= 0 ? found : Math.max(0, Math.min(position, matched.length - 1));
   render();
@@ -133,6 +231,7 @@ function apply(preferred, position = 0) {
 function render() {
   ++browsingActivity;
   const entry = matched[current], ticket = ++generation;
+  reviewCommand();
   if (!entry) {
     ++reviewRequest; ++assessmentRequest;
     reviewBusy = assessmentBusy = false;
@@ -155,11 +254,11 @@ function render() {
     button.append(document.createTextNode(item.source_path));
     small.textContent = `${item.split} · ${item.findings.length} findings` + (item.pilot ? " · pilot" : "");
     button.append(small);
-    button.onclick = () => { current = start + i; render(); };
+    button.onclick = () => selectImage(start + i);
     $("queue").append(button);
   });
   lockNavigation();
-  browsingPreferences?.captureImage({filters: imageBrowsingFilters(), image_id: entry?.id || null, position: current});
+  if (!qualificationImageQueue && !distributionImageQueue) browsingPreferences?.captureImage({filters: imageBrowsingFilters(), image_id: entry?.id || null, position: current});
   if (!entry) return;
   history.replaceState(null, "", "#" + entry.id);
   text("path", entry.source_path);
@@ -168,7 +267,12 @@ function render() {
   loadImagePreview();
   $("openImage").href = data.session ? "image/" + entry.id : entry.image_uri;
   text("caption", entry.caption || "No usable caption");
-  text("captionMeta", `${entry.caption_origin} · ${entry.caption_characters} characters · ${entry.caption_words} words (not tokenizer tokens)`);
+  const captionObservation = entry.caption_observation;
+  const captionOrigin = captionObservation ? captionObservation.origin : entry.caption_origin;
+  text("captionMeta", captionObservation && ["unavailable", "invalid"].includes(captionObservation.state) ?
+    `${captionObservation.origin} · Caption measurements ${captionObservation.state}; not counted as zero.` :
+    `${captionOrigin} · ${entry.caption_characters} characters · ${entry.caption_words} words (not tokenizer tokens)` +
+      (captionObservation?.state === "known_empty" ? " · Observed empty caption; not a valid training caption." : ""));
   $("facts").replaceChildren();
   [
     ["Labels", entry.labels.join(", ") || (entry.labels_reviewed ? "Reviewed empty" : "Not reviewed")],
@@ -193,11 +297,11 @@ function render() {
   $("findings").replaceChildren();
   entry.findings.forEach(v => badge($("findings"), v, true));
   text("errors", entry.errors.join(" "));
-  $("command").value = entry.review_commands.powershell;
-  text("copyState", "");
   if (data.session) loadForms(entry, ticket);
 }
 function reset() {
+  qualificationImageQueue = null;
+  distributionImageQueue = null;
   filters.forEach(id => $(id).value = "");
   $("search").value = "";
   $("pilot").checked = false;
@@ -209,16 +313,14 @@ $("pilot").onchange = () => apply();
 $("reset").onclick = () => { reset(); apply(); };
 $("showAllImages").onclick = () => { reset(); apply(); };
 $("emptySnapshot").onclick = () => showPane("content");
-$("previous").onclick = () => { if (current > 0) { current--; render(); } };
-$("next").onclick = () => { if (current + 1 < matched.length) { current++; render(); } };
+function selectImage(index) {
+  if (browsingBlocked() || !matched[index]) return;
+  if (qualificationImageQueue) return qualificationNavigation?.openQueueImage(matched[index].id);
+  current = index; render();
+}
+$("previous").onclick = () => { if (current > 0) return selectImage(current - 1); };
+$("next").onclick = () => { if (current + 1 < matched.length) return selectImage(current + 1); };
 $("sameGroup").onclick = () => { const entry = matched[current]; reset(); group = entry.group_id; apply(entry.id); };
-$("copy").onclick = async () => {
-  try { await navigator.clipboard.writeText($("command").value); text("copyState", "Copied"); }
-  catch {
-    $("command").focus(); $("command").select();
-    text("copyState", "Command selected. Press Ctrl+C to copy.");
-  }
-};
 document.addEventListener("keydown", event => {
   if ($("imagesPane").hidden) return;
   if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
@@ -234,7 +336,7 @@ data.coverage.strata.forEach(row => {
   };
   name.append(button); tr.append(name);
   const missing = [];
-  if (row.single_group) missing.push("single group");
+  if (row.single_group && data.summary.validation_ratio > 0) missing.push("one indivisible group");
   if (row.missing_train) missing.push("missing train");
   if (row.missing_validation && data.summary.validation_ratio > 0) missing.push("missing validation");
   [row.groups, row.train_images, row.validation_images + " / " + Number(row.target_validation_images.toFixed(2)),
@@ -254,7 +356,11 @@ async function api(path, payload) {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "Save failed");
+  if (!response.ok) {
+    const error = new Error(result.error || "Save failed");
+    error.relationshipConflict = result.relationship_conflict;
+    throw error;
+  }
   return result;
 }
 
@@ -561,20 +667,29 @@ function fillAssessment(entry, result) {
   showProgress(result.summary);
   lockNavigation();
 }
-function showProgress(summary) {
-  text("pilotProgress", `${summary.assessed_images} of ${summary.pilot_images} assessed · ${summary.remaining_images} remaining`);
-  const kinds = summary.reviewer_kinds || {}, accepted = summary.accepted_reviewer_kinds || {};
-  text("pilotAttribution", `Assessed judgments: ${kinds.human || 0} human · ${kinds.assistant || 0} assistant · ${kinds.unknown || 0} unknown / legacy attribution.`);
-  text("pilotErrors", Object.entries(summary.critical_labels).map(([label, counts]) => `${label}: ${counts.errors} errors / ${counts.checked} checked`).join(" · ") || "No critical labels assessed yet.");
-  const metric = value => value == null ? "n/a" : `${(value * 100).toFixed(1)}%`;
-  text("pilotMetrics", Object.entries(summary.critical_labels).map(([label, counts]) =>
-    `${label}: P ${metric(counts.precision)} · R ${metric(counts.recall)} · TP/FP/FN/TN ${counts.tp}/${counts.fp}/${counts.fn}/${counts.tn}`
-  ).join(" · ") || "Per-label precision and recall appear after reviewed checks.");
+function showPilotUnavailable() {
+  text("pilotProgress", "Pilot assessment unavailable");
+  ["pilotAttribution", "pilotErrors", "pilotMetrics", "pilotConclusion"].forEach(id => text(id, ""));
+  text("pilotHumanAcceptance", "Human acceptance cannot be established from unavailable assessment evidence.");
+}
+function showProgress(summary, updateConclusion = true) {
   const conclusion = summary.conclusion;
-  text("pilotConclusion", conclusion ? `${conclusion.verdict} · ${assessmentKind(conclusion)} · ${conclusion.reviewer} · ${conclusion.notes}` : "No pilot conclusion recorded.");
-  text("pilotHumanAcceptance", summary.human_accepted ? "Human acceptance recorded for this pilot." :
-    `Human acceptance not established. Accepted images: ${accepted.human || 0} human · ${accepted.assistant || 0} assistant · ${accepted.unknown || 0} unknown. An accepted human conclusion and human acceptance of every pilot image are required.`);
-  if (!conclusionDirty) {
+  if (summary.revision >= pilotProgressRevision) {
+    pilotProgressRevision = summary.revision;
+    text("pilotProgress", `${summary.assessed_images} of ${summary.pilot_images} assessed · ${summary.remaining_images} remaining`);
+    const kinds = summary.reviewer_kinds || {}, accepted = summary.accepted_reviewer_kinds || {};
+    text("pilotAttribution", `Assessed judgments: ${kinds.human || 0} human · ${kinds.assistant || 0} assistant · ${kinds.unknown || 0} unknown / legacy attribution.`);
+    text("pilotErrors", Object.entries(summary.critical_labels).map(([label, counts]) => `${label}: ${counts.errors} errors / ${counts.checked} checked`).join(" · ") || "No critical labels assessed yet.");
+    const metric = value => value == null ? "n/a" : `${(value * 100).toFixed(1)}%`;
+    text("pilotMetrics", Object.entries(summary.critical_labels).map(([label, counts]) =>
+      `${label}: P ${metric(counts.precision)} · R ${metric(counts.recall)} · TP/FP/FN/TN ${counts.tp}/${counts.fp}/${counts.fn}/${counts.tn}`
+    ).join(" · ") || "Per-label precision and recall appear after reviewed checks.");
+    text("pilotConclusion", conclusion ? `${conclusion.verdict} · ${assessmentKind(conclusion)} · ${conclusion.reviewer} · ${conclusion.notes}` : "No pilot conclusion recorded.");
+    text("pilotHumanAcceptance", summary.human_accepted ? "Human acceptance recorded for this pilot." :
+      `Human acceptance not established. Accepted images: ${accepted.human || 0} human · ${accepted.assistant || 0} assistant · ${accepted.unknown || 0} unknown. An accepted human conclusion and human acceptance of every pilot image are required.`);
+    qualificationNavigation?.assessmentChanged(summary.revision);
+  }
+  if (updateConclusion && !conclusionDirty) {
     conclusionRevision = summary.revision;
     $("conclusion").value = conclusion?.verdict || "needs_changes";
     $("conclusionReviewer").value = conclusion?.reviewer || $("conclusionReviewer").value;
@@ -733,7 +848,8 @@ if (data.session) {
 }
 document.addEventListener("input", () => { ++browsingActivity; }, true);
 document.addEventListener("change", () => { ++browsingActivity; }, true);
-browsingPreferences = createReviewBrowsing({data, element: $, blocked: browsingBlocked,
+browsingPreferences = createReviewBrowsing({data, element: $,
+  blocked: () => browsingBlocked() || !!distributionImageQueue,
   restoreImage: restoreImageBrowsing, activity: () => browsingActivity});
 const initialBrowsing = browsingPreferences.initial();
 const linkedImage = data.entries.find(entry => entry.id === location.hash.slice(1));

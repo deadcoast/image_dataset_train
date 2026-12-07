@@ -218,12 +218,18 @@ def test_group_compare_and_published_receipt_survive_originals_going_offline(rev
     assert result == expected and not result["changed"]
     metadata = _meta(report)
     assert metadata["stage"] == "snapshot_comparison" and metadata["status"] == "completed"
+    assert metadata["schema_version"] == 1 and metadata["comparison_version"] == 2
     assert set(metadata["files"]) == {
         "comparison.json",
         "before-snapshot.json",
         "after-snapshot.json",
         "before-run.json",
         "after-run.json",
+        *(
+            f"{side}-input/{name}"
+            for side in ("before", "after")
+            for name in ("groups.jsonl", "reviews.json", "summary.json")
+        ),
     }
     assert all(file_sha256(report / name) == digest for name, digest in metadata["files"].items())
     assert (report / "before-run.json").read_bytes() == (before / "run.json").read_bytes()
