@@ -58,8 +58,101 @@ def test_grid_rejects_ambiguous_or_oversized_plans(tmp_path, pair):
         engine.plan_grid(tmp_path, [request["weights"]] * 33, "0.8 1")
 
 
-def test_private_grid_streams_one_base_then_isolated_rows_and_can_be_saved(
-    tmp_path, pair, monkeypatch, capsys
+def test_prompt_and_seed_validation_and_legacy_sampler(pair):
+    engine, request, _ = pair
+    assert engine.grid_axes("first, tag\n\n second", "0, 137 2026", 2) == (
+        ["first, tag", "second"],
+        [0, 137, 2026],
+    )
+    for prompts, seeds in [
+        ("", "0"),
+        ("x\nx", "0"),
+        ("x", ""),
+        ("x", "-1"),
+        ("x", "42,042"),
+        ("x", "4294967296"),
+        ("x", "1.2"),
+    ]:
+        with pytest.raises(ValueError):
+            engine.grid_axes(prompts, seeds, 2)
+    with pytest.raises(ValueError, match="64"):
+        engine.grid_axes("a\nb", "0 1 2", 11)
+    settings = request["settings"]
+    assert settings.pop("sampler") == "Euler a"
+    assert engine.validate(settings)["sampler"] == "Euler"
+
+
+def test_full_body_presets_switch_cleanly_and_keep_the_scene(monkeypatch):
+    pytest.importorskip("tkinter")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from trainime_compare import BODY_PRESETS, full_body_prompt
+
+    scene = (
+        "example, solo, 35 year old adult woman, upper body portrait, jacket, anime illustration"
+    )
+    edited = scene
+    for preset in BODY_PRESETS:
+        edited = full_body_prompt(edited, preset)
+        assert edited == full_body_prompt(scene, preset)
+        assert edited.startswith("example, solo, full body, standing, feet visible, empty hands, ")
+        assert edited.endswith("35 year old adult woman, jacket, anime illustration")
+        assert "portrait" not in edited
+    seated = full_body_prompt("example, seated, holding a cup, large_breasts", "Small · slim")
+    assert "mature adult" in seated and "seated, holding a cup" in seated
+    assert "empty hands" not in seated and "standing" not in seated
+    assert "large_breasts" not in seated
+
+
+def test_same_step_from_two_runs_retains_identity_and_separate_files(tmp_path, pair, monkeypatch):
+    engine, request, _ = pair
+    monkeypatch.setattr(engine, "saved_step", lambda _: 2000)
+
+    def run(name, base, **meta):
+        folder = tmp_path / name
+        weights = folder / "weights" / name / "final.safetensors"
+        weights.parent.mkdir(parents=True)
+        weights.touch()
+        config = {"process": [{"model": {"name_or_path": str(base)}}]}
+        (folder / "training.json").write_text(
+            json.dumps({"config": config, "meta": meta}), encoding="utf-8"
+        )
+        return weights
+
+    original = run("first", request["model"])
+    other = run("other", tmp_path / "other-base.safetensors")
+    new = run(
+        "updated",
+        request["model"],
+        display_name="Revised",
+        compare_to="first",
+        compare_to_label="Original",
+    )
+    folder = tmp_path / "updated"
+    with pytest.raises(ValueError, match="same base"):
+        engine.plan_grid(folder, [new, other], "1")
+    with pytest.raises(ValueError, match="training step"):
+        engine.plan_grid(folder, [new, new], "1")
+    rows, levels = engine.plan_grid(folder, [new, original], "1")
+    assert [item["label"] for item in rows] == ["Original", "Revised"]
+    assert [item["weights"] for item in rows] == [str(original), str(new)]
+    record = {
+        "rows": rows,
+        "strengths": levels,
+        "settings": request["settings"],
+        "model": request["model"],
+    }
+    names = list(engine.grid_files(record))
+    assert len(set(names)) == 3
+    images = [Image.new("RGB", (10, 10), color) for color in ("red", "blue", "green")]
+    saved = engine.save_grid(folder, record, images)
+    for name, tile in zip(names, images, strict=True):
+        with Image.open(saved / name) as result:
+            assert tile.tobytes() == result.tobytes()
+
+
+@pytest.mark.parametrize("multi", [False, True])
+def test_private_grid_streams_matching_bases_then_isolated_rows_and_can_be_saved(
+    tmp_path, pair, monkeypatch, capsys, multi
 ):
     engine, request, _ = pair
     late = Path(request.pop("weights"))
@@ -74,6 +167,10 @@ def test_private_grid_streams_one_base_then_isolated_rows_and_can_be_saved(
         file.write_bytes(len(header).to_bytes(8, "little") + header + b"x")
     request.update(checkpoints=[late, early], strengths="1.2, 0.8", save=False)
     request["settings"].pop("strength")
+    cases = [(request["settings"]["prompt"], 42)]
+    if multi:
+        request.update(prompts=[cases[0][0], "second scene"], seeds=[42, 137])
+        cases = [(p, s) for p in request["prompts"] for s in request["seeds"]]
 
     class Pipeline:
         active = None
@@ -85,6 +182,7 @@ def test_private_grid_streams_one_base_then_isolated_rows_and_can_be_saved(
 
         def unload_lora_weights(self):
             self.active = None
+            self.strength = 0
 
         def set_adapters(self, name, adapter_weights):
             self.strength = adapter_weights
@@ -92,12 +190,13 @@ def test_private_grid_streams_one_base_then_isolated_rows_and_can_be_saved(
         def get_active_adapters(self):
             return ["comparison"] if self.active else []
 
-        def render(self, label, index):
+        def render(self, label, index, case):
+            assert cases[index // 5] == case
             row = [None, early, late].index(self.active)
             return Image.new("RGB", (4, 4), (row, round(10 * self.strength), index))
 
     def load(model, settings, count):
-        assert settings == request["settings"] and count == 5
+        assert settings == request["settings"] and count == 5 * len(cases)
         pipe = Pipeline()
         return pipe, pipe.render
 
@@ -114,12 +213,12 @@ def test_private_grid_streams_one_base_then_isolated_rows_and_can_be_saved(
             assert event["grid_cell"] == len(images)
             with Image.open(io.BytesIO(base64.b64decode(event["png"]))) as image:
                 images.append(image.copy())
+    assert engine.grid_cases(record) == cases
+    assert len(set(engine.grid_files(record))) == 5 * len(cases)
     assert [image.getpixel((0, 0)) for image in images] == [
-        (0, 0, 0),
-        (1, 12, 1),
-        (1, 8, 2),
-        (2, 12, 3),
-        (2, 8, 4),
+        (row, strength, i * 5 + j)
+        for i in range(len(cases))
+        for j, (row, strength) in enumerate([(0, 0), (1, 12), (1, 8), (2, 12), (2, 8)])
     ]
     folder = engine.save_grid(tmp_path, record, images)
     assert json.loads((folder / "settings.json").read_text(encoding="utf-8")) == record

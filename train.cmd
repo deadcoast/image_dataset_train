@@ -9,7 +9,15 @@ if "%~1"=="" (
     )
     exit /b 0
 )
-dataset train --base-model "%~dp0models\NoobAI-XL-v1.1.safetensors" %*
+if "%~2"=="" if exist "%~f1\." (
+    python "%~dp0scripts\trainime_home.py" "%~f1"
+    exit /b
+)
+set "PYTHONPATH=%~dp0src"
+if exist "%~dp0.venv\Scripts\python.exe" (
+    "%~dp0.venv\Scripts\python.exe" -m image_dataset_train train --base-model "%~dp0models\NoobAI-XL-v1.1.safetensors" %*
+) else (
+    dataset train --base-model "%~dp0models\NoobAI-XL-v1.1.safetensors" %*
+)
 set "result=%errorlevel%"
-if "%~2"=="" if exist "%~f1\." pause
 exit /b %result%

@@ -166,11 +166,48 @@ def build_parser() -> argparse.ArgumentParser:
     inputs = train.add_mutually_exclusive_group(required=True)
     inputs.add_argument("source", nargs="?", type=Path, help="image directory to prepare first")
     inputs.add_argument("--run", type=Path, help="use the train split of this verified export")
+    inputs.add_argument(
+        "--refine-run", type=Path, help="reuse the selected training pairs of a previous run"
+    )
     train.add_argument("--base-model", type=Path, required=True, help="SDXL epsilon .safetensors")
     train.add_argument("--toolkit", type=Path, help="AI Toolkit root with .venv (default: MIVIM)")
     train.add_argument("--output", type=Path, help="new run folder (default: Trainime/training)")
     train.add_argument("--name", default="dataset-lora", help="LoRA filename without extension")
     train.add_argument("--trigger", help="optional activation word")
+    preset = train.add_mutually_exclusive_group()
+    preset.add_argument(
+        "--character",
+        dest="preset",
+        action="store_const",
+        const="character",
+        help="balance character views and simplify captions",
+    )
+    preset.add_argument(
+        "--preset",
+        choices=["character", "style", "concept", "keep"],
+        help="choose automatic training and preview settings",
+    )
+    train.add_argument(
+        "--body-references", type=Path, nargs="+", metavar="IMAGE",
+        help="add full-body originals to a reviewed copy of a previous run",
+    )
+    train.add_argument(
+        "--reduce-head-weight", action="store_true",
+        help="reduce the influence of different hairstyles on added full-body references",
+    )
+    train.add_argument(
+        "--review-before-training",
+        action="store_true",
+        help="pause for image and caption review in Trainime",
+    )
+    train.add_argument(
+        "--quick", action="store_true",
+        help="use 768-pixel training and live previews only (up to 750 steps)",
+    )
+    train.add_argument(
+        "--from-checkpoint", type=Path,
+        help="start refinement from this prior run's LoRA and count only additional steps",
+    )
     train.add_argument("--steps", type=int, default=2000, help="optimizer steps (default: 2000)")
     train.add_argument("--captions", choices=["model", "existing"], help="source preparation mode")
     train.add_argument("--workspace", type=Path, help="source preparation workspace")
@@ -337,6 +374,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "train":
             from image_dataset_train.training import train_lora
 
+            if args.body_references and not (args.refine_run and args.review_before_training):
+                raise ValueError("Use --body-references with --refine-run and --review-before-training.")
+            if args.reduce_head_weight and not args.body_references:
+                raise ValueError("--reduce-head-weight needs --body-references.")
             return train_lora(args)
 
         from image_dataset_train import (

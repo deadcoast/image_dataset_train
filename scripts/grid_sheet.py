@@ -33,22 +33,24 @@ def sheet(record, images, *, tile_width=310):
     if any(image.size != images[0].size for image in images):
         raise ValueError("All grid images must have the same size.")
 
-    multi = cases > 1
+    named = any(row.get("label") for row in rows)
+    multi = cases > 1 or named
     tile = max(190 if multi else 100, tile_width)
     height = round(tile * images[0].height / images[0].width)
     gap, edge, gutter = 8, 18, 114
     if multi:
         # Balance wrapped rows so the final row isn't just a single orphaned cell.
-        groups = ceil(variants / 4)
+        groups = ceil(variants / 5)
         per_group = ceil(variants / groups)
-        gutter = 146
+        gutter = 174
         display_rows = cases * groups
     else:
         per_group = len(strengths)
         display_rows = len(rows)
     columns = per_group + 1
     width = 2 * edge + gutter + columns * (tile + gap) - gap
-    heading, stripe, pitch = 112, 44, height + 58
+    heading, stripe = 112, 68 if named else 44
+    pitch = height + stripe + 14
     canvas = Image.new("RGB", (width, heading + display_rows * pitch + 6), WASH)
     draw = ImageDraw.Draw(canvas)
     title, sub, number = _font(31, True), _font(17), _font(23, True)
@@ -61,15 +63,18 @@ def sheet(record, images, *, tile_width=310):
             value += "…"
         draw.text((x, y), value, fill=color, font=font, anchor=anchor)
 
-    run = Path(rows[0]["weights"]).parent.name
+    run = record.get("title") or (
+        "Compare LoRAs" if named else Path(rows[0]["weights"]).parent.name
+    )
     model = Path(record["model"]).name
     right = width - edge
     seed = f"Prompts  {prompts}    ·    Seeds  {len(seeds)}" if multi else f"Seed  {seeds[0]}"
     details = (
-        f"{settings['steps']} steps    ·    CFG {settings['guidance']:g}    ·    {settings['size']}"
+        f"{settings.get('sampler', 'Euler')}   ·   {settings['steps']} sampling steps   ·   "
+        f"Guidance {settings['guidance']:g}   ·   {settings['size']}"
     )
     draw.rectangle((0, 0, width, heading - 1), fill=INK)
-    text(edge, 21, "TRAINIME   /   CHECKPOINT COMPARISON", small, MINT)
+    text(edge, 21, "TRAINIME   /   MODEL COMPARISON", small, MINT)
     text(right, 51, seed, number, PAPER, "rm")
     text(right, 85, details, sub, "#d4e0e6", "rm")
     text(edge, 51, run, title, PAPER, limit=width - 3 * edge - draw.textlength(seed, font=number))
@@ -78,9 +83,8 @@ def sheet(record, images, *, tile_width=310):
     )
 
     if multi:
-        captions = [
-            f"{row['step']:,} steps   × {strength:g}" for row in rows for strength in strengths
-        ]
+        combinations = [(row, weight) for row in rows for weight in strengths]
+        scenes = record.get("prompt_labels", [])
         for case in range(cases):
             prompt, seed_idx = divmod(case, len(seeds))
             offset = case * (variants + 1)
@@ -89,18 +93,29 @@ def sheet(record, images, *, tile_width=310):
                 top = heading + (case * groups + group) * pitch
                 mid = top + stripe // 2
                 center = edge + gutter // 2
-                text(center, mid, f"Prompt {prompt + 1}", sub, TEAL, "mm")
+                scene = scenes[prompt] if prompt < len(scenes) else f"Prompt {prompt + 1}"
+                text(center, mid, scene, sub, TEAL, "mm", gutter - 10)
                 text(center, top + stripe + height // 2 - 12, "SEED", small, MUTED, "mm")
                 text(center, top + stripe + height // 2 + 12, str(seeds[seed_idx]), sub, INK, "mm")
                 x = edge + gutter
-                text(x + tile // 2, mid, "Base", number, MUTED, "mm")
+                text(x + tile // 2, mid, "Without LoRA", number, MUTED, "mm")
                 canvas.paste(baseline, (x, top + stripe))
                 start = group * per_group
                 for index in range(start, min(start + per_group, variants)):
                     x += tile + gap
-                    caption = captions[index]
-                    font = number if draw.textlength(caption, font=number) <= tile else small
-                    text(x + tile // 2, mid, caption, font, TEAL, "mm", tile)
+                    row, weight = combinations[index]
+                    caption = f"{row['step']:,} steps   ·   Strength {weight}"
+                    if named:
+                        text(
+                            x + tile // 2,
+                            mid - 12,
+                            row.get("label", "LoRA"),
+                            number,
+                            TEAL,
+                            "mm",
+                            tile,
+                        )
+                    text(x + tile // 2, mid + (14 if named else 0), caption, small, INK, "mm", tile)
                     image = images[offset + 1 + index]
                     canvas.paste(
                         image.resize((tile, height), Image.Resampling.LANCZOS), (x, top + stripe)
@@ -123,7 +138,7 @@ def sheet(record, images, *, tile_width=310):
         for col in range(columns):
             x = edge + gutter + col * (tile + gap)
             if col == 0:
-                image, caption, color = baseline, "Base", MUTED
+                image, caption, color = baseline, "Without LoRA", MUTED
             else:
                 source = images[row * len(strengths) + col]
                 image = source.resize((tile, height), Image.Resampling.LANCZOS)

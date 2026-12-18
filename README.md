@@ -3,14 +3,53 @@
 Train an SDXL LoRA from an image directory, or prepare a portable dataset for
 another trainer. Source images and existing captions stay unchanged.
 
-## Open the project
+## Train from a folder
 
-Double-click [train.cmd](train.cmd) on Windows to open Trainime. Opening it
-without a folder starts the project window without running training. **Show
-weights** selects your saved LoRA in Explorer. **Review captions** opens the
-selected collection's local reviewer. Keep its console open while editing.
-Choose **Train from a folder** for new images or **Train from export** to reuse
-the selected dataset. Check the settings before pressing **Start GPU training**.
+1. Double-click [train.cmd](train.cmd) on Windows and choose **Train from a
+   folder**.
+2. Choose **Character**, **Style** or **Concept**. The prompt word defaults
+   to a shared caption identifier or the LoRA name. **Advanced settings**
+   lets you change the base model or step count.
+3. If you want to make changes first, check **Review images and captions
+   before training**. The review opens on flagged images when present.
+   Edits and exclusions affect only this run's copies.
+4. Click **Start training**. Trainime checks quality and duplicates, reuses
+   existing captions and runs the tagger when captions are missing.
+   Character training sets aside conflicting hair colors and repeated views,
+   adds closer crops when full-body shots dominate and reduces the influence
+   of repeated plain white backgrounds. Include different settings in your
+   source images to teach the model more variety.
+5. Open **Training previews** to see the same scenes at each checkpoint.
+   **Quick run** is on by default in the launcher. It trains for up to 750
+   steps at 768 px and evaluates the live samples without a second rendering
+   pass. Turn it off for the longer run and automatic base-versus-checkpoint grid.
+   When available, the character suggestion uses recurring tags from the
+   local tagger. Check the face, hair and scene yourself before exporting.
+6. Click **Export LoRA**, choose a checkpoint and save the file in ComfyUI's
+   `models\loras` folder. Use the same base checkpoint and prompt word.
+
+Dropping an image folder directly onto [train.cmd](train.cmd) starts training
+immediately with the Character defaults.
+
+### Improve a run without starting over
+
+- **Refine dataset** copies the training images and captions from a completed
+  run into a separate run. It skips scanning, automatic captioning, splitting
+  and cropping. **Review a copy** pauses before training. In the review window,
+  **Choose images** shows thumbnails and lets you filter by filename or caption.
+  Removing an original removes its crops too. **Edit tags in bulk** changes
+  whole comma-separated tags across included images. Save your changes and
+  choose **Continue training** to train fresh weights on this set.
+- **Compare with saved test** reuses the baseline checkpoint and base images
+  from an earlier grid. Choose the new checkpoint, the test and the previous
+  checkpoint. The dialog shows how many images need generating. Both use
+  strength 1.0 and the saved prompts, seeds, model and generation settings.
+  **View results** reopens saved grids without using the GPU.
+
+**Training data** shows the images and captions used in a run. **Files &
+tools** opens the training previews, weights and run folder. To reuse an
+existing export, open **Prepared datasets** and choose **Train from export**.
+The **Keep captions** preset preserves the original framing and captions.
 
 The window uses Python 3.12 or later with Tk and the installed `dataset` CLI.
 It finds runs in this project's `data\training` and Trainime's training folder.
@@ -18,25 +57,26 @@ Runs started in the window go into new folders under `data\training`.
 
 ## Compare a trained LoRA
 
-Select a training run and click **Generate & compare**. **Open latest pair**
-reopens the last saved comparison without using the GPU. Select **History**
-to load another pair and its settings. Images stay hidden when you first open
-the window.
+Choose a saved comparison and click **View results** to open it without running
+the GPU. For a new comparison, choose **Test one LoRA** for a before and after
+pair or **Compare versions** for a grid. **Show settings** opens the controls
+when viewing saved results.
 
 1. Choose the final LoRA or an intermediate checkpoint. The base model comes
    from that run. Click its filename to locate a moved SDXL epsilon checkpoint.
-2. Edit the prompt and negative prompt. The starter prompt includes the run's
+2. Edit the prompt and use **Advanced settings** for the negative prompt.
+   The starter prompt includes the run's
    trigger when available. Both sides receive exactly the same text.
 3. Choose a seed, resolution, steps, guidance and LoRA weight. Leave the seed
    unchanged to compare strengths. **Generate pair** renders the base first,
    then applies the LoRA using a copy of the same initial noise.
-4. Compare side by side, drag the **Wipe** divider, or drag in **1:1** to pan
+4. Compare side by side, use **Slide divider**, or drag in **Actual size** to pan
    both originals together. **Esc** covers the prompts and images.
 
 **Privacy.** Generation runs locally. Saving is on by default. **Open files**
 shows the two full-resolution PNGs and `settings.json`, including both prompts,
 under the selected run's `comparisons` folder. Uncheck **Save images and prompts
-to history** before generating to keep a preview in memory. **Save pair** can
+locally** before generating to keep a preview in memory. **Save pair** can
 keep it later. Closing or replacing an unsaved preview discards it.
 
 The launcher needs Pillow. Inference uses the local AI Toolkit Python environment,
@@ -44,44 +84,54 @@ an NVIDIA GPU and the cached SDXL base configuration and tokenizers. Set
 `TRAINIME_INFERENCE_PYTHON` to use another compatible interpreter. Each pair
 or grid loads the model once in a separate process that releases GPU memory on exit.
 
-### Compare checkpoints and strengths
+### Compare prompts, seeds, checkpoints and strengths
 
-Select the run and click **Checkpoint grid**. **Open latest grid** or **History**
-restores a saved grid and its settings without rendering again.
-
-1. Click **Edit** to select training steps and enter strengths separated by commas
-   or spaces. Choose up to 64 combinations, with strengths from 0.01 to 2.0.
-2. Set the prompts and seed once. **Generate grid** renders one shared base,
-   then fills the grid row by row. Each cell uses the same base model, prompts,
-   seed, initial noise, size, sampler, steps and CFG. Only the LoRA and its weight
-   change. Both prompts are editable, including the negative prompt.
-3. Click a cell for **B**. Right-click another for **A**, use **Base as A**, or
-   use **Reference** to open a local image beside the selected result. Try
-   **Upper crop** to compare faces or **Fit all** for an overview. Larger
-   grids put the longer axis across the window. **Swap axes** switches them.
-4. Double-click to inspect a result. Arrow keys move B through the grid.
-   **Wipe** and **1:1** keep the divider or pan position
-   while stepping through B. **Use B in pair** loads the original base and
-   selected image, checkpoint, strength and settings into **Pair**.
+1. Click **Compare versions** and then **Change checkpoints & strength**.
+   Select versions from this run or another run under the same training folder
+   using the same base model. Strength 1.0 applies the full LoRA. Choose values
+   between 0.01 and 2.0 to test weaker or stronger effects.
+2. Enter one complete prompt per line and separate seeds with commas or spaces.
+   **Edit list** gives you a larger editor and an optional field for adding tags
+   to every prompt. **Apply set** puts the complete text back in the main editor.
+   To test what the LoRA learned, first try the trigger without appearance tags.
+   Then repeat the same scenes and seeds with the character traits included.
+3. The **Generate** button shows the total image count. Each prompt and seed gets
+   its own base image and the selected LoRA variants. The size, sampler, steps,
+   CFG and negative prompt are shared. The noise sequence restarts from the same
+   seed for each matched image. The limit is 64 LoRA images, plus the bases.
+4. Choose **Inspect pair** and move through the tests to compare two versions
+   with matched prompts and seeds. **Prompt details** shows the exact text and
+   model. Use its copy buttons for the prompt, negative prompt and seed.
+   **Tools** lets you load a reference, pin the left image or swap axes.
+5. **Reuse right image** brings the selected version, prompt, seed, sampler,
+   strength and its matching base image into **Base vs LoRA**.
 
 Saved grids live in the run's `grids` folder. Each includes a labeled
-`grid.png`, the full-resolution originals and `settings.json` with both prompts.
-Uncheck **Save images and prompts to history** for an in-memory grid. Use
+`grid.png`, the full-resolution originals and `settings.json` with all prompts.
+Uncheck **Save images and prompts locally** for an in-memory grid. Use
 **Save grid** to keep it later. Local reference images stay out of the export.
 
-## Train a LoRA
+New comparisons default to Euler a. Older history entries retain Euler.
+An optional local `grids/starter.json` can supply editable defaults for one
+training run. Its `prompts` and `seeds` arrays and `settings` object follow
+the saved grid format, with a single `strength` in `settings`. The first
+prompt and seed initialize Pair. Starter text is visible when Compare opens.
 
-On Windows, drop an image folder onto [train.cmd](train.cmd). It uses the local
-MIVIM AI Toolkit installation and `models\NoobAI-XL-v1.1.safetensors` beside this
-checkout. Training starts immediately. For a different SDXL epsilon checkpoint,
-an activation word, or a specific step count, use the CLI.
+## Train from the command line
+
+The Windows launcher defaults to the local MIVIM AI Toolkit installation and
+`models\NoobAI-XL-v1.1.safetensors` in this checkout. To start immediately
+with character preparation and previews, run the first command below.
 
 ```powershell
-dataset train 'D:\images\collection' --base-model 'D:\models\base.safetensors' --name character --trigger mycharacter --steps 2000
+.\train.cmd 'D:\images\collection' --character --name character --trigger mycharacter --steps 2000
 dataset train --run 'D:\datasets\export' --base-model 'D:\models\base.safetensors' --output 'D:\training\first-run'
 ```
 
-The first command prepares a folder before training. Add `--captions existing
+Use `--preset style` or `--preset concept` in place of `--character` to train
+other subjects. Add `--quick` for the short run, or use `--refine-run PATH`
+instead of a source folder and preset to reuse the previous training pairs.
+Add `--captions existing
 --offline` to use existing captions and cached model components. The second
 command takes a published export directory containing `train.toml`. It verifies
 the export and copies only training pairs into the new run. Validation stays out
