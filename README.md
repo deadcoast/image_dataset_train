@@ -3,6 +3,72 @@
 Train an SDXL LoRA from an image directory, or prepare a portable dataset for
 another trainer. Source images and existing captions stay unchanged.
 
+## Open the project
+
+Double-click [train.cmd](train.cmd) on Windows to open Trainime. Opening it
+without a folder starts the project window without running training. **Show
+weights** selects your saved LoRA in Explorer. **Review captions** opens the
+selected collection's local reviewer. Keep its console open while editing.
+Choose **Train from a folder** for new images or **Train from export** to reuse
+the selected dataset. Check the settings before pressing **Start GPU training**.
+
+The window uses Python 3.12 or later with Tk and the installed `dataset` CLI.
+It finds runs in this project's `data\training` and Trainime's training folder.
+Runs started in the window go into new folders under `data\training`.
+
+## Compare a trained LoRA
+
+Select a training run and click **Generate & compare**. **Open latest pair**
+reopens the last saved comparison without using the GPU. Select **History**
+to load another pair and its settings. Images stay hidden when you first open
+the window.
+
+1. Choose the final LoRA or an intermediate checkpoint. The base model comes
+   from that run. Click its filename to locate a moved SDXL epsilon checkpoint.
+2. Edit the prompt and negative prompt. The starter prompt includes the run's
+   trigger when available. Both sides receive exactly the same text.
+3. Choose a seed, resolution, steps, guidance and LoRA weight. Leave the seed
+   unchanged to compare strengths. **Generate pair** renders the base first,
+   then applies the LoRA using a copy of the same initial noise.
+4. Compare side by side, drag the **Wipe** divider, or drag in **1:1** to pan
+   both originals together. **Esc** covers the prompts and images.
+
+**Privacy.** Generation runs locally. Saving is on by default. **Open files**
+shows the two full-resolution PNGs and `settings.json`, including both prompts,
+under the selected run's `comparisons` folder. Uncheck **Save images and prompts
+to history** before generating to keep a preview in memory. **Save pair** can
+keep it later. Closing or replacing an unsaved preview discards it.
+
+The launcher needs Pillow. Inference uses the local AI Toolkit Python environment,
+an NVIDIA GPU and the cached SDXL base configuration and tokenizers. Set
+`TRAINIME_INFERENCE_PYTHON` to use another compatible interpreter. Each pair
+or grid loads the model once in a separate process that releases GPU memory on exit.
+
+### Compare checkpoints and strengths
+
+Select the run and click **Checkpoint grid**. **Open latest grid** or **History**
+restores a saved grid and its settings without rendering again.
+
+1. Click **Edit** to select training steps and enter strengths separated by commas
+   or spaces. Choose up to 64 combinations, with strengths from 0.01 to 2.0.
+2. Set the prompts and seed once. **Generate grid** renders one shared base,
+   then fills the grid row by row. Each cell uses the same base model, prompts,
+   seed, initial noise, size, sampler, steps and CFG. Only the LoRA and its weight
+   change. Both prompts are editable, including the negative prompt.
+3. Click a cell for **B**. Right-click another for **A**, use **Base as A**, or
+   use **Reference** to open a local image beside the selected result. Try
+   **Upper crop** to compare faces or **Fit all** for an overview. Larger
+   grids put the longer axis across the window. **Swap axes** switches them.
+4. Double-click to inspect a result. Arrow keys move B through the grid.
+   **Wipe** and **1:1** keep the divider or pan position
+   while stepping through B. **Use B in pair** loads the original base and
+   selected image, checkpoint, strength and settings into **Pair**.
+
+Saved grids live in the run's `grids` folder. Each includes a labeled
+`grid.png`, the full-resolution originals and `settings.json` with both prompts.
+Uncheck **Save images and prompts to history** for an in-memory grid. Use
+**Save grid** to keep it later. Local reference images stay out of the export.
+
 ## Train a LoRA
 
 On Windows, drop an image folder onto [train.cmd](train.cmd). It uses the local

@@ -1,10 +1,13 @@
 @echo off
 setlocal
 if "%~1"=="" (
-    echo Drop an image folder onto train.cmd to prepare the images and train an SDXL LoRA.
-    echo For options run dataset train --help.
-    pause
-    exit /b 2
+    python "%~dp0scripts\trainime_home.py"
+    if errorlevel 1 (
+        echo Trainime needs Python 3.12 or newer with Tk and the installed dataset CLI.
+        pause
+        exit /b 1
+    )
+    exit /b 0
 )
 dataset train --base-model "%~dp0models\NoobAI-XL-v1.1.safetensors" %*
 set "result=%errorlevel%"
