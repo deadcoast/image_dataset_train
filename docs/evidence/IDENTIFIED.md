@@ -112,7 +112,7 @@ broader QOL15 accessibility remains queued. **CF03** is delivered in [0.23.0](CO
 **CF12** is delivered in [0.33.0](COMPLETED.md#split-candidates-0330).
 **CF14** is delivered in [0.34.0](COMPLETED.md#qa-distributions-0340).
 **CF15** is delivered in [0.35.0](COMPLETED.md#rerun-comparability-0350).
-**TM01** is the next scheduled TODO batch, bounded to explicit workload invocations, counts, cache/environment context and existing stage metrics. TM02 remains separate; CF13 requires an evaluated constraint need. SC05, broader SC06/QOL15/SC08 and later scaling proposals remain queued. Cleanup and human acceptance stay separate.
+**TM01** was scheduled after CF15 and [deferred on 2026-12-18](../todo/SHELVED.md#tm01) to prioritize running training. TM02 remains separate. CF13 requires an evaluated constraint need. SC05, broader SC06/QOL15/SC08 and later scaling proposals remain queued.
 Original source findings above
 remain the dated rationale, not an assertion that completed CF21/CF22/CF23/CF24 or
 bounded saved-rule or publication reconnect gaps remain in the current source.

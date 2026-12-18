@@ -16,8 +16,7 @@ Group-aware splitting, verified image/caption exports, and Kohya configuration
 generation are implemented. Pinned CPU trainer imports pass on generated fixtures
 and the corrected 0.7.0 355-image selected collection. Representative assistant
 label/caption review and bounded M3 measurement are complete; human collection
-acceptance remains pending. Model training belongs to
-the downstream trainer, as defined in Purpose and scope below.
+acceptance remains pending. The CLI now runs local LoRA training through AI Toolkit.
 Pilot QA reports and browser/CLI navigation now connect captions, reviewed
 annotations, and semantic split coverage. The local reviewer saves image and pair
 corrections and report-bound pilot assessments. It publishes group snapshots,
@@ -144,16 +143,11 @@ missing values; exact outlier navigation preserves report selection and drafts.
 frozen processing contexts explain equal/changed/unavailable/inapplicable evidence
 in the existing selected-snapshot comparison, preserving historical offline replay.
 
-The next scheduled source batch is **TM01**, defined in
-[TODO](../TODO.md#collection-benchmark). Record explicitly selected workloads,
-stage invocations, counts, cache state, environment and existing measured metrics
-before larger storage, inference or report changes. This supports CF09 without
-closing dataset acceptance. TM02's optional resource sampling remains separate;
-CF13 still requires a concrete evaluated constraint need. SC05, broader SC06,
-QOL15 and SC08 remain queued.
-Do not promote that whole sequence at once or make every proposal a new required
-PLAN gate. Original priorities remain historical provenance; the source review
-explains the present execution priority and any narrowed scope.
+**2026-12-18 direction.** Prioritize [local LoRA training](../README.md#train-a-lora)
+from an image directory or verified export. Keep the import check available for
+loader compatibility. [TM01](todo/SHELVED.md#tm01) is deferred until a specific
+performance decision needs a benchmark. Routine fixes need focused checks of
+the affected behavior. Use the full package matrix at integration or release.
 
 Verification must distinguish source checks, generated fault probes, installed
 commands, rendered browser behavior, physical platform/GPU qualification and human
@@ -494,8 +488,9 @@ attributes that the image does not support.
 The requirements established in the original `OVERVIEW.md` (now `TAGGING-METHODS.md`)
 are sufficient to start:
 Windows, Python, local paths, local inference, batch operation, image/`.txt`
-exports, and optional ComfyUI inspection. No hosted caption API. Training itself
-belongs to the downstream trainer. No trainer or GPU choice is needed for intake.
+exports, and optional ComfyUI inspection. No hosted caption API. The optional
+`dataset train` command runs AI Toolkit on the training split. Intake remains
+independent of the training hardware and backend.
 
 ## Review of the rough notes
 

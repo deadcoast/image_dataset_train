@@ -1,8 +1,38 @@
 # Trainime
 
-Point at an image directory and prepare a portable training dataset with captions,
-indexed metadata, train/validation splits and a local QA report. Source images and
-existing captions stay unchanged.
+Train an SDXL LoRA from an image directory, or prepare a portable dataset for
+another trainer. Source images and existing captions stay unchanged.
+
+## Train a LoRA
+
+On Windows, drop an image folder onto [train.cmd](train.cmd). It uses the local
+MIVIM AI Toolkit installation and `models\NoobAI-XL-v1.1.safetensors` beside this
+checkout. Training starts immediately. For a different SDXL epsilon checkpoint,
+an activation word, or a specific step count, use the CLI.
+
+```powershell
+dataset train 'D:\images\collection' --base-model 'D:\models\base.safetensors' --name character --trigger mycharacter --steps 2000
+dataset train --run 'D:\datasets\export' --base-model 'D:\models\base.safetensors' --output 'D:\training\first-run'
+```
+
+The first command prepares a folder before training. Add `--captions existing
+--offline` to use existing captions and cached model components. The second
+command takes a published export directory containing `train.toml`. It verifies
+the export and copies only training pairs into the new run. Validation stays out
+of training. Each run gets a separate folder and prints its final LoRA path.
+
+Install the CLI with [install.cmd](install.cmd). Training also requires an
+NVIDIA GPU with BF16 support, a local SDXL epsilon checkpoint and a working
+[AI Toolkit](https://github.com/ostris/ai-toolkit) training environment. Use
+`--toolkit PATH` for another installation containing `run.py` and `.venv`.
+The installer does not download these training resources.
+
+The default run trains a rank-16 LoRA for 2,000 steps, saving every 250 steps.
+On Windows, look under `%LOCALAPPDATA%\trainime\training` or specify a new
+`--output` folder. The final file is `weights\<name>\<name>.safetensors`.
+The run's `training.json` preserves the settings for AI Toolkit.
+
+## Prepare a dataset without training
 
 ```powershell
 dataset prepare 'D:\images\collection' --workspace 'D:\datasets\collection'
@@ -26,7 +56,7 @@ dataset resume 'D:\datasets\collection'
 
 Preview explains caption/model blockers, destination constraints and storage
 evidence, then prints the exact next commands. It performs no writes, downloads
-or inference. See [preparation readiness](docs/PREPARATION-READINESS.md). Resume checks
+or inference. See [preparation readiness](docs/guides/PREPARATION-READINESS.md). Resume checks
 saved stage inputs and outputs before reusing them. Saved review changes use
 `resume --refresh-reviews`; changed source files or settings use a new `prepare
 ... --new` job. Earlier attempts and outputs remain available. Commands work
@@ -35,8 +65,8 @@ outside this checkout without a `config.toml`.
 Automatic exclusions and conservative similarity split constraints carry their
 policy reasons. They preserve every source file and remain separate from semantic
 label judgments and human acceptance. Review conflicts produce a report and a
-specific continuation command. See [directory preparation](docs/PREPARATION.md),
-[catalog queries](docs/DATASET-CATALOG.md) and [recovery](docs/RECOVERY.md).
+specific continuation command. See [directory preparation](docs/evidence/PREPARATION.md),
+[catalog queries](docs/modules/DATASET-CATALOG.md) and [recovery](docs/modules/RECOVERY.md).
 
 Preparation remembers the workspace in a local collection list. Find it later or
 give an older workspace a convenient name:
@@ -268,6 +298,7 @@ Group-aware training exports and independent snapshot verification are implement
 | Command | Purpose | Output and source effects |
 | --- | --- | --- |
 | `dataset prepare <directory>` | Prepare an image directory with useful defaults. | Preserves sources; publishes attributed preparation decisions, verified training pairs, a portable catalog and QA in a durable workspace. |
+| `dataset train <directory> --base-model <checkpoint>` | Train an SDXL LoRA locally. | Writes private training pairs, configuration and weights. Use `--run <export>` instead of a directory to reuse a prepared dataset. |
 | `dataset status <workspace>`, `dataset resume <workspace>` | Inspect or continue a preparation job. | `--verify` checks completed artifacts; `--verify-cache` loads the local model to check reusable scores without inference. Resume checks source identity and reuses verified stages. |
 | `dataset catalog-info`, `dataset catalog-query` | Inspect and filter portable training metadata. | Reads checked catalog/metadata/provenance without requiring the original images. Full media checks remain `verify-export`. |
 | `trainime tag <directory>` | Interactive or direct directory tagging. | Writes only missing `.txt` sidecars beside source images; existing captions are kept. Uses app data under `%LOCALAPPDATA%\trainime` on Windows. |
@@ -308,6 +339,7 @@ caption drafts -> human inspection -> dataset review --image ... --caption ...
   -> dataset qa -> dataset review-ui -> image/pair corrections + pilot assessment
                                   -> Publish -> new groups + QA or verified export + QA
   -> dataset export -> verified train/validation pairs
+  -> dataset train --run <export> --base-model <checkpoint> -> LoRA weights
   -> dataset qa -> inspect frozen export captions and split coverage
   -> dataset trainer-check -> CPU import receipt
 ```
@@ -422,6 +454,15 @@ directory access, or publication failure. No inventory result means training-rea
 
 ## Development
 
+Run the affected cases first. For example, the folder-to-LoRA command uses
+generated pairs and a stand-in trainer for focused tests.
+
+```powershell
+uv run --locked --extra tag-cpu pytest tests/test_training.py --basetemp .cache/pytest-training
+```
+
+Reserve the full checks below for integration and release work.
+
 ```powershell
 uv run --locked --extra tag-cpu --cache-dir .cache/uv ruff check .
 uv run --locked --extra tag-cpu --cache-dir .cache/uv ruff format --check .
@@ -433,6 +474,6 @@ Tests use generated fixtures and small ONNX graphs; no pretrained model or GPU
 is needed for the automated suite. Intake does not require tagging extras.
 The selected collection has representative assistant image/caption review and a
 355-pair pinned CPU trainer import, recorded in
-[the completion log](docs/COMPLETED.md#representative-assistant-review-070).
+[the completion log](docs/complete/COMPLETED.md#representative-assistant-review-070).
 Larger collections, general model accuracy, human dataset acceptance and other
 trainer targets remain outside that qualification.

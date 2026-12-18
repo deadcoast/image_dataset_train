@@ -61,13 +61,10 @@ IDs. Keep actual task state in TODO/COMPLETED and reconcile this queue when chan
 
 ### Current handoff
 
-The delivery paragraphs below retain their historical sequence. The present
-source action is the [TM01 TODO batch](../TODO.md#collection-benchmark),
-selected in the [current-source priorities](#current-source-priorities). Later
-completion entries supersede older statements that a delivered feature was still
-queued; the existing human acceptance requirement remains independent.
+Prioritize [local LoRA training](../../README.md#train-a-lora) from source images
+or verified exports. The [current TODO](../../TODO.md#collection-benchmark)
+defers the benchmark until it can inform a specific performance decision.
 
-Continue [the existing TODO](../TODO.md#remaining-work-against-the-existing-plan).
 The next required acceptance is **M4 human review** of the corrected report.
 The [0.7.0 representative assistant continuation](COMPLETED.md#representative-assistant-review-070)
 completes bounded **CF04/CF05/CF06/NF02** measurement and diagnostic fitting, **NF05**
@@ -76,7 +73,7 @@ tasks and prior evidence survive in COMPLETED. No model winner or fitted thresho
 is adopted; no human-only M3 gate is added to the authorized assistant scope.
 **CF07/CF08/CF10** retain the existing human dataset-acceptance remainder. The
 operational phase is delivered and no new global IDENTIFIED cycle is implied.
-At the 0.7.0 checkpoint, **TM01** remained queued: measured runs alone did not require a new harness. It is now explicitly scheduled as the bounded [collection benchmark](../TODO.md#collection-benchmark) batch after CF15; historical measurements remain separate from acceptance.
+TM01 was scheduled after CF15 and returned to the queue on 2026-12-18.
 The user-directed **NF07/QOL14** and bounded **CF17** operational batch is delivered
 in [0.8.0 collection navigation and recovery](COMPLETED.md#collection-navigation-recovery-080). Its implementation, installed
 commands and actual read-only inspection remain separate from human acceptance.
@@ -110,8 +107,8 @@ cycle merely because the current acceptance task cannot yet finish.
 The [comprehensive source review](SOURCE-REVIEW-2026-11-12.md) reconciles all
 **102 retained IDs** and adds **seven distinct findings**, for **109 candidates**.
 There are **51 completed** rows (including NF03's completed source support),
-**5 active**, **45 queued** and **8 conditional**. Four active rows retain the
-existing acceptance/measurement remainder; **TM01** is now scheduled source work. CF15 is delivered in
+**4 active**, **46 queued** and **8 conditional**. Four active rows retain the
+existing acceptance/measurement remainder. **TM01** is queued. CF15 is delivered in
 [0.35.0](COMPLETED.md#rerun-comparability-0350). CF14 is delivered in
 [0.34.0](COMPLETED.md#qa-distributions-0340). CF12 is delivered in
 [0.33.0](COMPLETED.md#split-candidates-0330). CF11 is delivered in
@@ -152,7 +149,7 @@ entry and current state govern their present disposition.
 | Delivered split candidates | [CF12](#cf12) | Bounded comparison and explicit selection for a new independent export delivered in [0.33.0](COMPLETED.md#split-candidates-0330). |
 | Delivered QA distributions | [CF14](#cf14) | Recorded geometry and caption distributions with exact outlier navigation delivered in [0.34.0](COMPLETED.md#qa-distributions-0340). |
 | Delivered rerun comparability | [CF15](#cf15) | Frozen processing contexts and historical offline replay delivered in [0.35.0](COMPLETED.md#rerun-comparability-0350). |
-| Active bounded batch | [TM01](#tm01) | Explicit selected-workload benchmark receipts with invocation/count/cache/environment evidence, scheduled in [TODO](../TODO.md#collection-benchmark). |
+| Deferred | [TM01](#tm01) | Benchmark explicitly selected workloads when needed to make a performance decision. |
 | M4 review effectiveness | [CF03](#cf03), [QOL04](#qol04), [QOL05](#qol05), [QOL15](#qol15), [QOL19](#qol19) | Explain relationship conflicts, improve pair inspection/keyboard paths and navigate exact outstanding evidence. Source-backed UI gaps first; accessibility acceptance needs rendered evidence. |
 | Reliable operations | [SC04](#sc04), [SC12](#sc12), [SC16](#sc16) | Durable writes, truly immutable settings and operation-specific error/recovery contracts; narrow changes with failure probes. |
 | Directory-to-dataset clarity | [DP03](#dp03), [NF14](#nf14), [QOL12](#qol12), [QOL13](#qol13) | Read-only readiness/storage accounting and understandable progress/copyable actions. No automatic cleanup or inferred capacity guarantee. |
@@ -242,7 +239,7 @@ M2's bounded pilot evaluation checkpoint is recorded in [COMPLETED](COMPLETED.md
 | <a id="nf01"></a>[NF01](IDENTIFIED.md#nf01) | P1 / Plan support | completed | **Pair evaluation sets.** Add an explicitly saved M2 calibration/held-out pair set, including manually selected pairs outside proposals, so the existing threshold sweep has a reproducible evaluation population. Source support delivered; representative judgments remain required. Evidence: [M2 pair-set support](COMPLETED.md#m2-pair-evaluation-sets-and-calibration-fit). **2026-11-12 disposition:** [current source and qualification](SOURCE-REVIEW-2026-11-12.md#nf01); retain the recorded scope/condition. |
 | <a id="nf05"></a>[NF05](IDENTIFIED.md#nf05) | P1 / Plan support | completed | **Prior recorded scope:** **Frozen representative pilot membership.** Frozen QA-pilot identities, rationale and known-group partitions are delivered for M3. Generic refresh now carries the same selected identities, vocabulary and attributed judgment history into corrected group partitions, retaining checked parent evidence and protecting ancestor inputs. It resolves the reviewed animation-family leakage without rewriting the original workspace or QA. Explicit path membership authoring and image-first label review are now delivered in 0.6.0. Representative membership selection and independent review remain active. See [0.6.0 qualification](COMPLETED.md#directory-preparation-060). Evidence: [initial workspace support](COMPLETED.md#m3-reusable-label-evaluation) and [review/group refresh](COMPLETED.md#m3-assistant-pilot-review-and-group-refresh). **0.7.0 update:** The 0.7.0 full-source probability draw and explicit QA membership now complete this source outcome: full frame, aliases, exact probability, separate seeds/partition provenance and refresh preservation. The actual 64-content sample has 512 assistant judgments. Human dataset acceptance belongs to CF07/CF10, not a new NF05 gate. Evidence: [representative review](COMPLETED.md#representative-assistant-review-070). **2026-11-12 disposition:** [current source and qualification](SOURCE-REVIEW-2026-11-12.md#nf05); retain the recorded scope/condition. |
 | <a id="qol01"></a>[QOL01](IDENTIFIED.md#qol01) | P1 / Plan support | queued | **Evaluation evidence coverage.** Extend the existing positive/negative and evidence-gap counts with calibration/held-out membership and case-type coverage, so reviewers can see which kinds of pair remain untested. **2026-11-12 remainder:** Summarize class/support coverage, missing judgments and unavailable metrics at the selected evaluation entry point. Reuse existing receipts; show calibration versus held-out and assistant versus human scope. [Source and checks](SOURCE-REVIEW-2026-11-12.md#qol01). |
-| <a id="tm01"></a>[TM01](IDENTIFIED.md#tm01) | P1 / Plan support | active | **Collection benchmark harness.** Add a small runner for explicitly chosen inputs that records stage invocation, item counts, cache state, environment and metrics. It supports CF09 without pretending fixtures measure accuracy. **2026-11-12 remainder:** Explicit inputs/cache/environment/counts; support CF09, no accuracy inference. [Source and checks](SOURCE-REVIEW-2026-11-12.md#tm01). Scheduled in [TODO](../TODO.md#collection-benchmark): explicitly selected workloads and bounded stage invocations retain input/configuration/implementation identities, counts, cache/environment context and existing metrics, including failure/interruption evidence. TM02 peak resource sampling and acceptance remain separate. |
+| <a id="tm01"></a>[TM01](../evidence/IDENTIFIED.md#tm01) | P1 / Plan support | queued | **Collection benchmark harness.** Add a small runner for explicitly chosen inputs that records stage invocation, item counts, cache state, environment and metrics. It supports CF09 without pretending fixtures measure accuracy. **2026-11-12 remainder:** Explicit inputs/cache/environment/counts; support CF09, no accuracy inference. [Source and checks](../evidence/SOURCE-REVIEW-2026-11-12.md#tm01). [Deferred scope](#tm01-scope). |
 | <a id="qol05"></a>[QOL05](IDENTIFIED.md#qol05) | P2 / Proposal | completed | **Better pair inspection.** Add synchronized zoom/pan and original-size toggles to compare crops, small edits and artifacts while retaining whole-image context. **2026-11-12 remainder:** Add optional synchronized pair zoom/pan and predictable focus while preserving image identity and dirty edits. Verify differing aspect ratios, aliases, failed previews, narrow windows and keyboard access; no automatic duplicate decision. [Source and checks](SOURCE-REVIEW-2026-11-12.md#qol05). Scheduled in [TODO](../TODO.md#pair-image-inspection) for checked full-resolution pair delivery, fit/actual-pixel zoom/pan and optional synchronization, preserving dirty edits, source identity and existing keyboard/conflict recovery. Broader QOL15 accessibility and SC08 service extraction remain queued. Completed in [0.24.0](COMPLETED.md#pair-inspection-0240): checked native-resolution pair pixels, per-side fit/100% zoom/pan, optional synchronization and retry preserve image identity, drafts and conflict recovery. Original scheduling above is retained history; broader QOL15 and SC08 remain queued. |
 | <a id="sc08"></a>[SC08](IDENTIFIED.md#sc08) | P2 / Proposal | queued | **Decouple review graph computation.** Expose a tested public grouping/conflict service used by status, publication and evaluation instead of spreading dependencies on private review helpers. **2026-11-12 remainder:** `_groups` remains private in `reviews.py:390`; review batch/history/change modules import it. Extract a tested source+relation service only when needed for conflict explanation or cache; preserve exact aliases, historical inactive relations, distinct conflicts and deterministic groups. [Source and checks](SOURCE-REVIEW-2026-11-12.md#sc08). |
 | <a id="tm05"></a>[TM05](IDENTIFIED.md#tm05) | P2 / Proposal | queued | **pHash feature reuse.** Cache fingerprints by content and preprocessing version so threshold experiments do not repeatedly decode unchanged images. Record cache identity in similarity runs. **2026-11-12 remainder:** Versioned content-feature reuse, parity and invalidation; unmeasured gain. [Source and checks](SOURCE-REVIEW-2026-11-12.md#tm05). |
@@ -251,6 +248,27 @@ M2's bounded pilot evaluation checkpoint is recorded in [COMPLETED](COMPLETED.md
 | <a id="nf15"></a>[NF15](IDENTIFIED.md#nf15) | P3 / Conditional | conditional | **Normalized-pixel duplicate candidates.** Add the later PLAN option for metadata-only variants after defining a versioned decode/color/alpha policy. Preserve occurrence provenance and conflicting captions. **2026-11-12 disposition:** [current source and qualification](SOURCE-REVIEW-2026-11-12.md#nf15); retain the recorded scope/condition. |
 | <a id="nf16"></a>[NF16](IDENTIFIED.md#nf16) | P3 / Conditional | conditional | **Embedding similarity.** Add a separately measured backend only if reviewed pilot misses show pHash is insufficient; keep its metric and threshold distinct from Hamming distance. **2026-11-12 disposition:** [current source and qualification](SOURCE-REVIEW-2026-11-12.md#nf16); retain the recorded scope/condition. |
 | <a id="nf20"></a>[NF20](IDENTIFIED.md#nf20) | P3 / Conditional | conditional | **Artwork/source identity metadata.** Add explicit reviewed artwork/series/source identifiers when available so known shared origins can assist leakage review. Do not infer them from arbitrary folder names. **2026-11-12 disposition:** [current source and qualification](SOURCE-REVIEW-2026-11-12.md#nf20); retain the recorded scope/condition. |
+
+<a id="tm01-scope"></a>
+
+### Deferred TM01 scope
+
+- **TM01 — record an explicit benchmark workload.** Add a small runner for
+  explicitly selected inputs and bounded existing stage invocations. Record exact
+  input/configuration/implementation identities, invocation and repetition scope,
+  item counts, relevant environment and declared versus observed cache state.
+  Preserve stage-specific validation and source protection; do not discover
+  unrelated collections, clear caches, fetch models or run unspecified stages.
+- **TM01 — retain interpretable measurements and failures.** Publish a
+  separate portable receipt connecting each invocation's success, failure or
+  interruption with its exact inputs, recorded elapsed/payload metrics and
+  available count/cache evidence. Keep completed versus partial work explicit;
+  unknown cache or resource observations remain unknown. Do not turn invocation
+  totals, generated fixtures or one host's timings into accuracy, acceptance or
+  general performance claims. Optional peak-memory/scratch sampling stays in TM02.
+
+Use focused checks of selected workloads, failure handling and source separation
+if this work is promoted. CF09 and human acceptance remain separate.
 
 <a id="m3"></a>
 

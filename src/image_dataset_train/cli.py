@@ -18,7 +18,7 @@ from image_dataset_train.runs import run_scan
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Prepare local image datasets; preserve originals."
+        description="Prepare local image datasets and train SDXL LoRAs while preserving originals."
     )
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -162,6 +162,19 @@ def build_parser() -> argparse.ArgumentParser:
         "verify-export", help="verify an export without its source collection"
     )
     verify.add_argument("--run", type=Path, required=True, help="published export snapshot")
+    train = commands.add_parser("train", help="train an SDXL LoRA on a local NVIDIA GPU")
+    inputs = train.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("source", nargs="?", type=Path, help="image directory to prepare first")
+    inputs.add_argument("--run", type=Path, help="use the train split of this verified export")
+    train.add_argument("--base-model", type=Path, required=True, help="SDXL epsilon .safetensors")
+    train.add_argument("--toolkit", type=Path, help="AI Toolkit root with .venv (default: MIVIM)")
+    train.add_argument("--output", type=Path, help="new run folder (default: Trainime/training)")
+    train.add_argument("--name", default="dataset-lora", help="LoRA filename without extension")
+    train.add_argument("--trigger", help="optional activation word")
+    train.add_argument("--steps", type=int, default=2000, help="optimizer steps (default: 2000)")
+    train.add_argument("--captions", choices=["model", "existing"], help="source preparation mode")
+    train.add_argument("--workspace", type=Path, help="source preparation workspace")
+    train.add_argument("--offline", action="store_true", help="use only locally cached models")
     setup = commands.add_parser(
         "trainer-setup", help="install the isolated pinned CPU import runtime"
     )
@@ -321,6 +334,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "train":
+            from image_dataset_train.training import train_lora
+
+            return train_lora(args)
+
         from image_dataset_train import (
             caption_explanations_cli,
             caption_restore_cli,

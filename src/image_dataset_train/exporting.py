@@ -978,10 +978,15 @@ def _verify_export(directory: Path, meta: dict) -> dict:
     }
 
 
-def verify_export(directory: Path) -> dict:
+def verified_export_metadata(directory: Path) -> tuple[dict, dict]:
+    """Return the publication metadata used for verification and the resulting counts."""
     directory = directory.resolve(strict=True)
     meta = _published(directory, {"export"})
     try:
-        return _verify_export(directory, meta)
+        return meta, _verify_export(directory, meta)
     except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError(f"Malformed export manifest: {exc}") from exc
+
+
+def verify_export(directory: Path) -> dict:
+    return verified_export_metadata(directory)[1]

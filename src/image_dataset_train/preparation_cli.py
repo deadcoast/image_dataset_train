@@ -436,6 +436,17 @@ def _render(result: dict) -> None:
     if exported and not result.get("verification_errors"):
         print(f"Image/caption pairs: {exported['summary']['images']}")
         print(f"Catalog: {Path(exported['path']) / 'catalog.sqlite'}")
+        example = command_value(
+            [
+                "dataset",
+                "train",
+                "--run",
+                exported["path"],
+                "--base-model",
+                "models/NoobAI-XL-v1.1.safetensors",
+            ]
+        )
+        print(f"SDXL LoRA example: {native_command(example)}")
         print("Preparation decisions are attributed; human quality acceptance is separate.")
     _render_registration(result)
     for next_command in result["next_commands"]:

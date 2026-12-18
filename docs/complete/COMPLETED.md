@@ -18,6 +18,15 @@ milestone; later entries may supersede them. Generated fixtures, model execution
 trainer import and human acceptance remain distinct. Evidence paths in code spans
 are relative to the repository root unless an absolute location is specified.
 
+## Local SDXL LoRA training — 0.36.0 — 2026-12-18
+
+Installed [dataset train](../../README.md#train-a-lora) and added the Windows
+drop target. Four focused tests passed. A separate local AI Toolkit run on the
+RTX 5090 used 105 training pairs and held out five after removing one duplicate.
+The final Safetensors file recorded step 2,000 and 2,166 finite tensors.
+The installed CLI generated matching training settings. No image-quality
+judgment was made. [TM01](../todo/SHELVED.md#tm01) returned to the queue.
+
 <a id="rerun-comparability-0350"></a>
 
 ## Explain frozen processing context across reruns — 0.35.0 — 2026-11-15
