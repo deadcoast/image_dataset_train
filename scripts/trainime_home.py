@@ -1,5 +1,6 @@
 """Train from a folder and inspect local LoRAs on Windows."""
 
+import errno
 import json
 import os
 import queue
@@ -16,8 +17,10 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 if __package__:
+    from . import ruth_library as ruth
     from .compare_sdxl import grid_cases, run_label, saved_step, weight_run
 else:
+    import ruth_library as ruth
     from compare_sdxl import grid_cases, run_label, saved_step, weight_run
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -210,43 +213,99 @@ def saved_tests(runs, folder, model):
                     stamp = datetime.fromisoformat(record["created"]).astimezone()
                     name = record.get("title") or "Checkpoint grid"
                     test = f"{name}    ·    {name_of(source)}    ·    saved {stamp:%b %d, %H:%M}"
-                    options.sort(key=lambda option: option[2])
+                    # A historical review may have preferred a different run. Compare
+                    # a refinement to its own parent first, then rank that run's picks.
+                    if previous:
+                        options.sort(
+                            key=lambda opt: (weight_run(folder, opt[1]).name != previous, opt[2])
+                        )
+                    else:
+                        options.sort(key=lambda option: option[2])
                     yield test, path, options, len(grid_cases(record))
             except (AttributeError, KeyError, OSError, ValueError, TypeError):
                 continue
 
 
 def show_samples(owner, folder):
-    from PIL import Image, ImageTk
+    from PIL import Image, ImageOps
 
+    if __package__:
+        from .trainime_compare import PairView
+    else:
+        from trainime_compare import PairView
+
+    existing = getattr(owner, "preview_window", None)
+    if existing and existing.winfo_exists():
+        if existing.folder == folder:
+            existing.deiconify()
+            existing.lift()
+            return
+        existing.destroy()
     window = tk.Toplevel(owner, bg=WASH)
+    window.folder = folder
+    owner.preview_window = window
     window.title(f"Training previews   /   {folder.name}")
-    window.geometry(f"650x{min(800, window.winfo_screenheight() - 100)}")
     window.bind("<Escape>", lambda _: window.destroy())
     head = tk.Frame(window, bg=PAPER, padx=14, pady=10)
     head.pack(fill="x")
     selected = ttk.Combobox(head, state="readonly", width=33)
     selected.pack(side="left")
-    view = tk.Label(window, bg=WASH)
+    caption = label(window, "", 10, bold=True)
+    caption.pack(side="bottom", pady=8)
+    view = PairView(window)
     view.pack(fill="both", expand=True, padx=8, pady=8)
     paths = []
+    frames, prompts, labels = {}, [], []
     try:
         plan = json.loads((folder.parents[1] / "training.json").read_text(encoding="utf-8"))
-        labels = plan["meta"]["prompt_labels"]
+        labels = plan.get("meta", {}).get("prompt_labels", [])
+        task = plan["config"]["process"][0]
+        if task.get("trigger_word") in ("ruth-mk02", ruth.TRIGGER):
+            frames = {(f["look"], f["pose"]): f for f in owner.frames}
+            prompts = task.get("sample", {}).get("prompts", [])
     except (OSError, KeyError, ValueError, TypeError):
-        labels = []
+        pass
+    width = min(1070, window.winfo_screenwidth() - 70) if frames else 650
+    window.geometry(f"{width}x{min(800, window.winfo_screenheight() - 100)}")
+    paired = tk.BooleanVar(window, bool(frames))
 
     def show(index):
         if not paths:
+            caption.config(text="Waiting for the first training preview.")
             return
         selected.current(max(0, min(index, len(paths) - 1)))
         try:
-            with Image.open(paths[selected.current()]) as image:
-                image.thumbnail((max(1, view.winfo_width()), max(1, view.winfo_height())))
-                view.photo = ImageTk.PhotoImage(image, master=window)
-            view.config(image=view.photo, text="")
+            file = paths[selected.current()]
+            with Image.open(file) as image:
+                pictures = [image.convert("RGB")]
+            text = selected.get()
+            match = re.search(r"_(\d+)$", file.stem)
+            which = int(match[1]) if match else 0
+            if paired.get() and which < len(prompts):
+                prompt = prompts[which].lower()
+                key = (
+                    ruth.STEP
+                    if "walking" in prompt
+                    else (ruth.BODY if "full body" in prompt else ruth.FACE)
+                )
+                frame = frames.get(key)
+                if frame and ruth.photo(frame).is_file():
+                    with Image.open(ruth.photo(frame)) as reference:
+                        pictures.insert(
+                            0,
+                            ImageOps.pad(
+                                reference.convert("RGB"),
+                                pictures[0].size,
+                                method=Image.Resampling.LANCZOS,
+                                color="white",
+                            ),
+                        )
+                    text = f"Left   {ruth.label_for(frame)} reference      /      Right   {text}"
+            view.show(pictures)
+            caption.config(text=text)
         except OSError:
-            view.config(image="", text="Preview is still being written. Click Refresh to retry.")
+            view.show(None)
+            caption.config(text="Preview is still being written. Click Refresh to retry.")
 
     def refresh(follow=True):
         previous = selected.current()
@@ -269,10 +328,17 @@ def show_samples(owner, folder):
             window.after(3000, monitor)
 
     selected.bind("<<ComboboxSelected>>", lambda _: show(selected.current()))
+    if frames:
+        tk.Checkbutton(
+            head,
+            text="Show reference",
+            variable=paired,
+            bg=PAPER,
+            command=lambda: show(selected.current()),
+        ).pack(side="left", padx=8)
     button(head, "Refresh", refresh, True).pack(side="right")
     button(head, "Next →", lambda: show(selected.current() + 1)).pack(side="right", padx=6)
     button(head, "← Previous", lambda: show(selected.current() - 1)).pack(side="right")
-    view.bind("<Configure>", lambda _: show(selected.current()))
     window.update_idletasks()
     refresh()
     if owner.training:
@@ -520,20 +586,59 @@ def view_training_pairs(owner, folder, pairs, *, editing=False):
     window.focus_set()
 
 
+def claim_window(home, dropped=None):
+    """Hold one Windows desktop instance per Trainime home, including direct Home() calls."""
+    import msvcrt
+
+    home.mkdir(parents=True, exist_ok=True)
+    lock = (home / "window.lock").open("a+b")
+    lock.seek(0)
+    try:
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError as error:
+        lock.close()
+        if error.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+            raise
+        # Publish complete requests only. Repeated launches coalesce into one focus event.
+        request = home / f"window-{os.getpid()}.tmp"
+        request.write_text(str(dropped) if dropped else "", encoding="utf-8")
+        request.replace(home / "window.request")
+        return None
+    return lock
+
+
 class Home(tk.Tk):
-    def __init__(self):
+    def __init__(self, dropped=None):
+        self._window_lock = claim_window(HOME, dropped) if os.name == "nt" else None
+        if os.name == "nt" and self._window_lock is None:
+            raise SystemExit(0)
         super().__init__()
         self.title("Trainime  ·  Local training")
         self.configure(bg=WASH)
         self.option_add("*Font", "{Segoe UI} 10")
         self.training = None
         self.comparison = None
+        self.creator = None
+        self.references = None
+        self.frames = []
+        catalog = ruth.LIBRARY / "catalog.json"
+        if catalog.is_file():
+            try:
+                self.frames = ruth.read(catalog)
+            except (OSError, ValueError):
+                pass
         self.protocol("WM_DELETE_WINDOW", self.close)
-        header = tk.Frame(self, bg=INK, padx=26, pady=18)
+        header = tk.Frame(self, bg=INK, padx=22, pady=12)
         header.pack(fill="x")
+        label(header, "Trainime", 20, PAPER, True).pack(side="left", padx=(0, 24))
+        self.create_tab = button(header, "Create", self.show_create)
+        self.create_tab.pack(side="left")
+        self.reference_tab = button(header, "Ruth references", self.show_references)
+        if self.frames:
+            self.reference_tab.pack(side="left", padx=(5, 0))
+        self.library_tab = button(header, "Training & history", self.show_library, True)
+        self.library_tab.pack(side="left", padx=5)
         button(header, "Open project", lambda: reveal(PROJECT)).pack(side="right")
-        label(header, "Trainime", 20, PAPER, True).pack(anchor="w")
-        label(header, str(PROJECT), 10, "#c2d8df").pack(anchor="w")
         self.library = tk.Frame(self, bg=WASH)
         self.library.pack(fill="x")
         actions = tk.Frame(self.library, bg=WASH)
@@ -558,8 +663,138 @@ class Home(tk.Tk):
         self.status.pack(fill="x", padx=26, pady=16)
         self.status.config(wraplength=705, justify="left")
         self.refresh()
+        if dropped:
+            self.after_idle(lambda: self.new_run(dropped=dropped))
+        else:
+            preferred = self.ruth_run() if self.frames else None
+            for i, folder in enumerate(self.runs):
+                if (folder / "create.json").is_file() or (
+                    folder == preferred and run_details(folder)[2] == ruth.TRIGGER
+                ):
+                    self.run_choice.current(i)
+                    self.show_run()
+                    self.show_create()
+                    break
+        if self._window_lock:
+            self.after(400, self._check_launch)
+
+    def creating(self):
+        return self.creator is not None and self.creator.process is not None
+
+    def ruth_run(self):
+        # Respect the chosen Ruth checkpoint. Prefer a new character run over a legacy one.
+        fallback = None
+        if not self.runs:
+            return None
+        selected = self.runs[self.run_choice.current()]
+        for folder in dict.fromkeys([selected, *self.runs]):
+            try:
+                _, model, trigger, weights = run_details(folder)
+            except (OSError, KeyError, ValueError, IndexError, TypeError):
+                continue
+            if not weights or not model.is_file():
+                continue
+            if trigger == ruth.TRIGGER:
+                return folder
+            if trigger == "ruth-mk02" and (
+                fallback is None or (folder / "create.json").is_file() and fallback != selected
+            ):
+                fallback = folder
+        return fallback
+
+    def show_references(self):
+        if self.training is not None or self.creating():
+            return
+        if self.references is None:
+            if __package__:
+                from .trainime_references import References
+            else:
+                from trainime_references import References
+            self.references = References(self, self.frames)
+        self.references.update_actions()
+        self.display(self.references, self.reference_tab)
+
+    def display(self, panel, tab):
+        for view in (self.creator, self.references, self.library, self.status):
+            if view and view != panel:
+                view.pack_forget()
+        for button_widget in (self.create_tab, self.reference_tab, self.library_tab):
+            active = button_widget == tab
+            button_widget.config(bg=ACCENT if active else "#e3edee", fg=PAPER if active else INK)
+        if panel == self.library:
+            self.library.pack(fill="x")
+            self.status.pack(fill="x", padx=26, pady=16)
+            self.fit_home()
+            return
+        panel.pack(fill="both", expand=True)
+        self.minsize(880, 650)
+        width = min(1120, self.winfo_screenwidth() - 70)
+        height = min(820, self.winfo_screenheight() - 100)
+        self.geometry(f"{width}x{height}")
+
+    def show_create(self):
+        if self.training is not None or self.creating() or not self.runs:
+            return
+        folder = self.runs[self.run_choice.current()]
+        try:
+            if self.creator is None:
+                if __package__:
+                    from .trainime_create import Create
+                else:
+                    from trainime_create import Create
+                self.creator = Create(self)
+            if self.creator.folder != folder:
+                self.creator.select_run(folder)
+        except (ImportError, OSError, ValueError, KeyError, TypeError, IndexError) as error:
+            self.status.config(text=f"Cannot open this run for generation. {error}")
+            return
+        self.display(self.creator, self.create_tab)
+
+    def show_library(self):
+        if self.training is not None or self.library.winfo_manager():
+            return
+        if self.creating():
+            self.creator.message.config(text="Finish or cancel generation first.")
+            return
+        self.display(self.library, self.library_tab)
+
+    def destroy(self):
+        if self.creating():
+            self.creator.cancel()
+        try:
+            super().destroy()
+        finally:
+            if self._window_lock:
+                self._window_lock.close()
+
+    def _check_launch(self):
+        self.after(400, self._check_launch)
+        request = HOME / "window.request"
+        if not request.exists():
+            return
+        pending = HOME / f"window-{os.getpid()}.pending"
+        try:
+            request.replace(pending)
+        except (FileNotFoundError, PermissionError):
+            return
+        path = pending.read_text(encoding="utf-8")
+        pending.unlink()
+        modal = self.grab_current()
+        target = modal.winfo_toplevel() if modal else self
+        if not modal and self.comparison and self.comparison.winfo_exists():
+            target = self.comparison
+        if self.state() == "iconic":
+            self.deiconify()
+        target.deiconify()
+        target.lift()
+        target.focus_force()
+        busy = self.training is not None or (target is self.comparison and target.process)
+        if path and not modal and not busy and Path(path).is_dir():
+            self.new_run(dropped=Path(path))
 
     def fit_home(self):
+        if any(p and p.winfo_manager() for p in (self.creator, self.references)):
+            return
         self.update_idletasks()
         self.minsize(max(760, self.winfo_reqwidth()), self.winfo_reqheight())
         self.geometry("")
@@ -626,6 +861,7 @@ class Home(tk.Tk):
 
     def show_run(self):
         panel = self.run_panel
+        self.create_tab.config(state="disabled")
         self.retest.config(state="disabled")
         for child in panel.winfo_children():
             child.destroy()
@@ -674,6 +910,7 @@ class Home(tk.Tk):
                 color=MUTED,
             ).pack(anchor="w", pady=(5, 0))
             if weights:
+                self.create_tab.config(state="normal")
                 self.retest.config(state="normal")
                 suggested, reason = checkpoint_suggestion(folder)
                 if suggested:
@@ -1120,7 +1357,10 @@ class Home(tk.Tk):
             )
         button(actions, "Workspace", lambda: reveal(Path(state["workspace"]))).pack(side="left")
 
-    def new_run(self, export=None, *, dropped=None, refine=None):
+    def new_run(self, export=None, *, dropped=None, refine=None, curated=None):
+        self.show_library()
+        if self.creating():
+            return
         if self.comparison and self.comparison.winfo_exists() and self.comparison.process:
             return messagebox.showinfo(
                 "GPU in use", "Wait for image generation to finish first.", parent=self
@@ -1131,6 +1371,7 @@ class Home(tk.Tk):
             )
         selected = (
             refine
+            or curated
             or dropped
             or export
             or filedialog.askdirectory(
@@ -1145,8 +1386,16 @@ class Home(tk.Tk):
         title = (
             "Refine dataset" if refine else "Train from export" if export else "Train from folder"
         )
+        if curated:
+            title = "Train Ruth   /   Morph B"
         label(dialog, title, 15, bold=True).pack(anchor="w")
         location = label(dialog, run_label(refine) if refine else str(selected), color=MUTED)
+        if curated:
+            frames = ruth.read(curated / "selection.json")["frames"]
+            location.config(
+                text=f"{len(frames)} images   ·   {len({f['look'] for f in frames})} looks"
+                "   ·   New LoRA from the base model"
+            )
         location.configure(wraplength=540, justify="left")
         location.pack(anchor="w")
 
@@ -1158,12 +1407,14 @@ class Home(tk.Tk):
             return value
 
         default = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(selected).name).strip("-_")
+        if curated:
+            default = "ruth-morph-b"
         base = BASE
         if refine:
-            _, base, previous_word, _ = run_details(refine)
+            _, base, previous_word, previous_weights = run_details(refine)
             default = re.sub(r"-\d{8}-\d{4,6}$", "", default)
         name = field(dialog, "LoRA name", default or "dataset-lora")
-        trigger = None if refine else field(dialog, "Prompt word", "")
+        trigger = None if refine or curated else field(dialog, "Prompt word", "")
         mode = row(dialog, 14)
         label(mode, "Training preset", 10, bold=True).pack(side="left")
         presets = {
@@ -1193,6 +1444,13 @@ class Home(tk.Tk):
         review = tk.BooleanVar(dialog, value=bool(refine))
         references = []
         reduce_head = tk.BooleanVar(dialog)
+        if curated:
+            mode.pack_forget()
+            help_text.config(
+                text=f"Prompt word    {ruth.TRIGGER}\n"
+                "Uses the selected captions and original framing. White backgrounds "
+                "get less weight. Previous runs stay intact."
+            )
         if refine:
             mode.pack_forget()
             help_text.config(
@@ -1206,7 +1464,8 @@ class Home(tk.Tk):
 
             def choose_references():
                 paths = filedialog.askopenfilenames(
-                    parent=dialog, title="Choose full-body originals",
+                    parent=dialog,
+                    title="Choose full-body originals",
                     filetypes=[("Images", "*.png *.jpg *.jpeg *.webp")],
                 )
                 if paths:
@@ -1216,20 +1475,47 @@ class Home(tk.Tk):
             button(extra, "Add full-body references…", choose_references).pack(side="left")
             count = label(extra, "Optional", color=MUTED)
             count.pack(side="left", padx=10)
-            button(extra, "Clear", lambda: (references.clear(), count.config(text="Optional"))).pack(
-                side="right"
-            )
+
+            def clear_references():
+                references.clear()
+                count.config(text="Optional")
+
+            button(extra, "Clear", clear_references).pack(side="right")
             tk.Checkbutton(
-                dialog, text="Reduce head weight on added images with different hairstyles",
-                variable=reduce_head, bg=PAPER,
+                dialog,
+                text="Reduce head weight on added images with different hairstyles",
+                variable=reduce_head,
+                bg=PAPER,
             ).pack(anchor="w")
         else:
             tk.Checkbutton(
                 dialog, text="Review images and captions before training", variable=review, bg=PAPER
             ).pack(anchor="w", pady=(10, 0))
         quick = tk.BooleanVar(dialog, value=True)
+        start_from = None
+        if refine and previous_weights:
+            checkpoints = checkpoint_choices(previous_weights)
+            start_row = row(dialog, 8)
+            label(start_row, "Start from", bold=True).pack(side="left")
+            options = ["Base model"] + [f"Continue from {step:,} steps" for step, _ in checkpoints]
+            start_from = ttk.Combobox(start_row, state="readonly", width=36, values=options)
+            start_from.current(0)
+            start_from.pack(side="right")
 
         def change_speed():
+            if curated and quick.get():
+                count = min(750, 30 * len(frames))
+                steps.set(str(count))
+                speed_note.config(
+                    text=f"{count} steps at 768 px. Preview the portrait and the walking pose "
+                    f"every {count // 3} steps."
+                )
+                return
+            if start_from and start_from.current() > 0:
+                steps.set("180")
+                kind = "Training previews only." if quick.get() else "Render a grid afterward."
+                speed_note.config(text=f"180 additional steps in a separate run. {kind}")
+                return
             steps.set("750" if quick.get() else "2000")
             speed_note.config(
                 text=(
@@ -1247,12 +1533,14 @@ class Home(tk.Tk):
         speed_note.pack(anchor="w")
         advanced = tk.Frame(dialog, bg=PAPER)
         existing = tk.BooleanVar(dialog)
-        if not export and not refine:
+        if not export and not refine and not curated:
             tk.Checkbutton(
                 advanced, text="Use existing captions only", variable=existing, bg=PAPER
             ).pack(anchor="w", pady=(10, 0))
         steps = field(advanced, "Training steps", "2000")
         model = field(advanced, "SDXL epsilon model", str(base))
+        if start_from:
+            start_from.bind("<<ComboboxSelected>>", lambda _: change_speed())
         change_speed()
 
         def browse():
@@ -1284,10 +1572,16 @@ class Home(tk.Tk):
             source = ["--run", selected] if export else [selected]
             if refine:
                 source = ["--refine-run", str(refine)]
+                if start_from and start_from.current() > 0:
+                    source.extend(
+                        ["--from-checkpoint", str(checkpoints[start_from.current() - 1][1])]
+                    )
                 if references:
                     source.extend(["--body-references", *references])
                     if reduce_head.get():
                         source.append("--reduce-head-weight")
+            elif curated:
+                source.extend(["--preset", "curated", "--trigger", ruth.TRIGGER])
             elif preset.get() == "Character":
                 source.append("--character")
             elif preset.get() in ("Style", "Concept"):
@@ -1510,7 +1804,5 @@ class Home(tk.Tk):
 
 
 if __name__ == "__main__":
-    app = Home()
-    if len(sys.argv) == 2 and Path(sys.argv[1]).is_dir():
-        app.after_idle(lambda: app.new_run(dropped=Path(sys.argv[1]).resolve()))
-    app.mainloop()
+    folder = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else None
+    Home(dropped=folder if folder and folder.is_dir() else None).mainloop()

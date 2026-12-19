@@ -108,3 +108,32 @@ def test_refine_rejects_unsafe_or_incomplete_sources_before_staging(prior):
     write_pairs(folder, rows)
     (folder / "images/crop.txt").write_text("edited outside Trainime")
     assert main(command) == 2 and not output.exists()
+
+
+def test_continue_uses_only_selected_checkpoint_and_keeps_parent(prior, monkeypatch):
+    folder, output, command = prior
+    plan = json.loads((folder / "training.json").read_text())
+    task = plan["config"]["process"][0]
+    task["network"] = dict(type="lora", linear=16, linear_alpha=16)
+    task["model"] = {"name_or_path": command[command.index("--base-model") + 1]}
+    (folder / "training.json").write_text(json.dumps(plan))
+    weights = folder / "weights/old/old_000000500.safetensors"
+    header = json.dumps(
+        {
+            "__metadata__": {"training_info": json.dumps({"step": 500})},
+            "tensor": {"data_offsets": [0, 1]},
+        }
+    ).encode()
+    raw = len(header).to_bytes(8, "little") + header + b"x"
+    weights.write_bytes(raw)
+    other = folder.parent / "unrelated.safetensors"
+    other.write_bytes(raw)
+    monkeypatch.setattr(training, "review", lambda *_: None)
+    assert main([*command, "--from-checkpoint", str(other)]) == 2
+    assert not output.exists()
+    assert main([*command, "--from-checkpoint", str(weights)]) == 0
+    result = json.loads((output / "training.json").read_text())
+    assert result["meta"]["parent_step"] == 500
+    new = result["config"]["process"][0]
+    assert new["network"]["pretrained_lora_path"] == str(weights)
+    assert new["train"]["steps"] == 12 and weights.read_bytes() == raw

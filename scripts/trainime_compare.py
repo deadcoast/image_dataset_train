@@ -51,23 +51,75 @@ else:
 
 
 BODY_PRESETS = {
-    "Small · slim": (
-        "short stature, slim build, narrow shoulders, small breasts, narrow hips, slender legs"
+    "Small · slim": "short stature, thin arms, thin legs, narrow hips, small breasts",
+    "Small · soft": "small frame, short stature, small breasts, soft waist, rounded hips",
+    "Medium · natural": (
+        "average height, small breasts, straight waist, straight hips, slender legs"
     ),
-    "Small · athletic": (
-        "compact build, athletic, toned thighs, small breasts, narrow hips, defined calves"
-    ),
-    "Medium · toned": (
-        "medium build, fit, defined shoulders, medium breasts, toned thighs, firm glutes"
-    ),
-    "Medium · soft": "medium build, soft waist, medium breasts, rounded hips, soft thighs",
+    "Medium · soft": "average height, small breasts, soft belly, rounded hips, plump thighs",
     "Medium · long limbs": (
-        "medium build, lean, tall stature, long neck, small breasts, long arms, long legs"
+        "medium build, lean, tall stature, slender neck, small breasts, long legs"
+    ),
+}
+
+# The standing thigh cue exaggerated the side silhouette and lifted the back
+# foot in the walking tests. Keep the waist and hip cues across both views.
+WALKING_SOFT = BODY_PRESETS["Medium · soft"].replace("plump thighs", "soft thighs")
+
+BUILD_SETS = {
+    "All five builds • one prompt per row": tuple(BODY_PRESETS),
+    "Medium pair • natural and soft": ("Medium · natural", "Medium · soft"),
+}
+
+
+def build_name(prompt):
+    """Recognize saved Medium rows from before the small-bust presets."""
+    for name, cues in BODY_PRESETS.items():
+        if cues in prompt:
+            return name
+    if "average height, average build, medium breasts, smooth midriff" in prompt:
+        return "Medium · natural"
+    if WALKING_SOFT in prompt or "medium build, soft waist, medium breasts" in prompt:
+        return "Medium · soft"
+    return None
+
+
+SOFT_CONTOURS = (
+    "muscular female, abs, thick thighs, muscular legs, broad shoulders, wide hips, large breasts"
+)
+
+
+def softer_contours(negative):
+    """Append missing exclusions only when the user applies a body preset."""
+    have = {x.strip().lower().replace("_", " ") for x in negative.split(",")}
+    missing = [x for x in SOFT_CONTOURS.split(", ") if x not in have]
+    return ", ".join(filter(None, [negative.strip().rstrip(","), *missing]))
+
+
+BODY_DETAILS = {
+    "Height": ("short stature", "average height", "tall stature"),
+    "Neck": ("short neck", "slender neck", "average neck length"),
+    "Upper chest": ("narrow ribcage", "shallow chest", "moderate chest depth"),
+    "Bust": ("small breasts", "medium breasts"),
+    "Hips": ("narrow hips", "straight hips", "rounded hips"),
+    "Glutes": ("slim glutes", "firm glutes", "rounded glutes"),
+    "Thighs": ("thin legs", "slender legs", "toned thighs", "soft thighs", "plump thighs"),
+    "Limbs": ("compact limbs", "balanced limbs", "long legs"),
+}
+
+
+BODY_VIEWS = {
+    "Front": "standing, front view, arms at sides",
+    "Side view": "from side, profile, facing left, standing sideways, looking straight ahead",
+    "Rear three-quarter": "from behind, standing, looking back",
+    "Walking": (
+        "from side, walking, facing right, looking ahead, "
+        "heel down, trailing toes on ground, contact shadow"
     ),
 }
 
 
-def full_body_prompt(prompt, preset):
+def full_body_prompt(prompt, preset, overrides=None, view=None):
     """Change exact framing and build tags only, keeping the scene and trigger intact."""
     framing = {
         "head and shoulders portrait",
@@ -96,10 +148,49 @@ def full_body_prompt(prompt, preset):
         "huge ass",
         "thick thighs",
         "wide shoulders",
+        # Strip previous preset cues when applying a new build to a saved prompt.
+        "compact build",
+        "average build",
+        "smooth midriff",
+        "pear-shaped figure",
+        "slim build",
+        "athletic",
+        "fit",
+        "toned",
+        "muscular",
+        "muscular legs",
+        "defined abs",
+        "abs",
+        "defined shoulders",
+        "defined calves",
+        "lean",
+        "narrow shoulders",
+        "long neck",
+        "long arms",
     }
     replace = (
-        framing | conflicting | {tag for tags in BODY_PRESETS.values() for tag in tags.split(", ")}
+        framing
+        | conflicting
+        | {tag for tags in BODY_PRESETS.values() for tag in tags.split(", ")}
+        | {tag for group in BODY_DETAILS.values() for tag in group}
     )
+    if view:
+        replace.update(tag for tags in BODY_VIEWS.values() for tag in tags.split(", "))
+        replace.update(
+            {
+                "looking at viewer",
+                "mid-stride",
+                "side view",
+                "profile",
+                "three-quarter view",
+                "seated",
+                "sitting",
+                "kneeling",
+                "lying",
+                "crouching",
+                "running",
+            }
+        )
     tags = [part.strip() for part in prompt.split(",") if part.strip()]
     keys = [tag.lower().replace("_", " ") for tag in tags]
     keep = [tag for tag, key in zip(tags, keys, strict=True) if key not in replace]
@@ -109,14 +200,29 @@ def full_body_prompt(prompt, preset):
         "sitting seated kneeling squatting crouching lying reclining jumping dancing walking "
         "running striding floating riding swimming lunging leaning"
     )
-    if words.isdisjoint(poses.split()) and not {"on back", "on side", "on stomach"}.intersection(
-        keys
-    ):
+    # Clothing names such as "running shorts" do not describe the pose.
+    pose_words = set(
+        " ".join(keys).replace("running shorts", "").replace("running shoes", "").split()
+    )
+    if view:
+        cues.append(BODY_VIEWS[view])
+    elif pose_words.isdisjoint(poses.split()) and not {
+        "on back",
+        "on side",
+        "on stomach",
+    }.intersection(keys):
         cues.append("standing")
     cues.append("feet visible")
-    if not words.intersection({"holding", "carrying", "gripping"}):
+    if view != "Side view" and not words.intersection({"holding", "carrying", "gripping"}):
         cues.append("empty hands")
-    cues.append(BODY_PRESETS[preset])
+    walking = view == "Walking" or (not view and "walking" in keys)
+    tags = WALKING_SOFT if walking and preset == "Medium · soft" else BODY_PRESETS[preset]
+    build = tags.split(", ")
+    for group, value in (overrides or {}).items():
+        if value in BODY_DETAILS[group]:
+            build = [tag for tag in build if tag not in BODY_DETAILS[group]]
+            build.append(value)
+    cues.extend(build)
     if not any("adult" in key.split() for key in keys if key != "mature adult"):
         cues.insert(0, "mature adult")
     if not words.intersection({"anime", "illustration", "painting", "sketch", "drawing"}):
@@ -139,9 +245,40 @@ def edit_body(owner):
     label(dialog, f"{scope}   Seeds and saved results stay the same.", 10, MUTED).pack(
         anchor="w", pady=(3, 12)
     )
-    choice = ttk.Combobox(dialog, values=list(BODY_PRESETS), state="readonly")
-    choice.current(0)
+    names = list(BODY_PRESETS)
+    if owner.is_grid:
+        names.extend(BUILD_SETS)
+    choice = ttk.Combobox(dialog, values=names, state="readonly")
+    choice.current(names.index(build_name(original) or names[0]))
     choice.pack(fill="x")
+    angle = ttk.Combobox(dialog, values=["Keep current pose", *BODY_VIEWS], state="readonly")
+    angle.current(0)
+    angle.pack(fill="x", pady=(6, 0))
+    walking = tk.BooleanVar(dialog)
+    walk_option = tk.Checkbutton(
+        dialog,
+        variable=walking,
+        bg=PAPER,
+        activebackground=PAPER,
+        text="Set the walking pose with 6 base-only steps for the whole comparison",
+    )
+    soften = tk.BooleanVar(dialog, value=True)
+    tk.Checkbutton(
+        dialog,
+        variable=soften,
+        bg=PAPER,
+        activebackground=PAPER,
+        text="Add muscle and bulk exclusions to the shared negative prompt",
+    ).pack(anchor="w", pady=(4, 0))
+    details = {}
+    for index, (name, options) in enumerate(BODY_DETAILS.items()):
+        if index % 2 == 0:
+            line_box = row(dialog, 7)
+        label(line_box, name, 9).pack(side="left", padx=(8 if index % 2 else 0, 4))
+        field = ttk.Combobox(line_box, values=("Use preset", *options), state="readonly", width=21)
+        field.current(0)
+        field.pack(side="left", expand=True, fill="x")
+        details[name] = field
     label(dialog, "Edit the proposed prompt", 10, bold=True).pack(anchor="w", pady=(12, 4))
     preview = tk.Text(
         dialog,
@@ -161,7 +298,7 @@ def edit_body(owner):
     if owner.is_grid:
         tk.Checkbutton(
             dialog,
-            text="Keep the original and add this version below it",
+            text="Keep the original and add below it",
             variable=add,
             bg=PAPER,
             activebackground=PAPER,
@@ -170,16 +307,58 @@ def edit_body(owner):
         ).pack(anchor="w", pady=(8, 0))
 
     def refresh(event=None):
-        preview.replace("1.0", "end-1c", full_body_prompt(original, choice.get()))
+        builds = BUILD_SETS.get(choice.get())
+        view = angle.get() if angle.current() else None
+        if event and event.widget == angle:
+            walking.set(view == "Walking")
+            if walking.get():
+                walk_option.pack(after=angle, anchor="w")
+            else:
+                walk_option.pack_forget()
+        for field in details.values():
+            field.configure(state="disabled" if builds else "readonly")
+        if builds:
+            value = "\n".join(full_body_prompt(original, key, view=view) for key in builds)
+        else:
+            overrides = {key: field.get() for key, field in details.items() if field.current() > 0}
+            value = full_body_prompt(original, choice.get(), overrides, view)
+        preview.replace("1.0", "end-1c", value)
 
     def apply():
         edited = preview.get("1.0", "end-1c").strip()
-        if not edited or (owner.is_grid and "\n" in edited):
-            return messagebox.showerror("Check prompt", "Enter one prompt.", parent=dialog)
-        if add.get() and edited in area.get("1.0", "end-1c").splitlines():
+        values = [p.strip() for p in edited.splitlines() if p.strip()]
+        if not values or (owner.is_grid and choice.get() in BODY_PRESETS and len(values) > 1):
             return messagebox.showerror(
-                "Check prompt", "This prompt is already in the grid.", parent=dialog
+                "Check prompt", "Enter a prompt for this row.", parent=dialog
             )
+        if owner.is_grid:
+            others = [
+                p.strip()
+                for i, p in enumerate(area.get("1.0", "end-1c").splitlines(), 1)
+                if add.get() or i != int(line)
+            ]
+            if len(values) != len(set(values)) or set(values).intersection(others):
+                return messagebox.showerror(
+                    "Check prompt", "This prompt is already in the grid.", parent=dialog
+                )
+            edited = "\n".join(values)
+        if walking.get():
+            steps = owner.inputs["steps"].get()
+            if not steps.isdigit() or int(steps) <= 6:
+                return messagebox.showerror(
+                    "Check sampling steps",
+                    "Increase sampling steps above 6 or clear the walking pose option.",
+                    parent=dialog,
+                )
+            owner.inputs["pose_steps"].set("6")
+        if soften.get():
+            avoid = owner.texts["negative_prompt"]
+            current = avoid.get("1.0", "end-1c")
+            updated = softer_contours(current)
+            if current != updated:
+                avoid.edit_separator()
+                avoid.replace("1.0", "end-1c", updated)
+                avoid.edit_separator()
         area.edit_separator()
         if add.get():
             area.insert(end, "\n" + edited)
@@ -192,11 +371,14 @@ def edit_body(owner):
         area.focus_set()
 
     choice.bind("<<ComboboxSelected>>", refresh)
+    angle.bind("<<ComboboxSelected>>", refresh)
+    for field in details.values():
+        field.bind("<<ComboboxSelected>>", refresh)
     refresh()
     footer = row(dialog, 12)
     button(footer, "Apply prompt", apply, True).pack(side="right")
     button(footer, "Cancel", dialog.destroy).pack(side="right", padx=6)
-    label(footer, "Ctrl+Z to undo after applying", 9, MUTED).pack(side="left")
+    label(footer, "Ctrl+Z undoes prompt edits", 9, MUTED).pack(side="left")
     dialog.bind("<Escape>", lambda _: dialog.destroy())
     place_dialog(dialog, owner)
 
@@ -281,7 +463,7 @@ class PairView(tk.Canvas):
         width, height = self.winfo_width(), self.winfo_height()
         wipe = self.mode == "Wipe"
         self.config(cursor="sb_h_double_arrow" if wipe else "fleur" if self.mode == "1:1" else "")
-        cell = width if wipe else (width - 12) // 2
+        cell = width if wipe or len(self.images) == 1 else (width - 12) // 2
         if cell < 2 or height < 2:
             return
         w, h = self.images[0].size
@@ -609,9 +791,10 @@ class Comparison(tk.Toplevel):
         details = row(self.advanced, 10)
         self.input_field(details, "steps", "Sampling steps")
         self.input_field(details, "guidance", "Guidance (CFG)")
+        self.input_field(row(self.advanced, 8), "pose_steps", "Base-only steps")
         hint = label(
             self.advanced,
-            "Steps refine the image. Guidance sets how closely it follows your prompt.",
+            "Use 0 for normal generation. Try 6 of 28 to set the pose before the LoRA starts.",
             9,
             MUTED,
         )
@@ -773,7 +956,7 @@ class Comparison(tk.Toplevel):
         self.settings_canvas.yview_moveto(0)
 
     def unchanged_starter(self):
-        return all(value == str(self.starter[key]) for key, value in self.values().items())
+        return all(value == str(self.starter.get(key, 0)) for key, value in self.values().items())
 
     def switch(self, mode):
         for name, tab in self.tabs.items():
@@ -812,7 +995,10 @@ class Comparison(tk.Toplevel):
             area.mark_set("insert", "1.0")
             area.edit_reset()
         for key, var in self.inputs.items():
-            var.set(values.get(key, "Euler") if key == "sampler" else values[key])
+            if key == "pose_steps":
+                var.set(values.get(key, 0))
+            else:
+                var.set(values.get(key, "Euler") if key == "sampler" else values[key])
 
     def refresh_history(self):
         kind = "grid" if self.is_grid else "pair"
@@ -995,9 +1181,17 @@ class Comparison(tk.Toplevel):
             text=f"Seed {settings['seed']}    ·    {settings['steps']} sampling steps    ·    "
             f"Guidance {settings['guidance']:g}    ·    {settings['size']}    ·    "
             f"{settings.get('sampler', 'Euler')}"
+            + (
+                f"    ·    {settings['pose_steps']} base-only steps"
+                if settings.get("pose_steps")
+                else ""
+            )
         )
 
     def generate(self):
+        if not self.process and self.home.creating():
+            self.status.config(text="An image is already rendering on the Create screen.")
+            return
         if self.process:
             self.ticket.close()
             self.action.config(state="disabled")
@@ -1049,6 +1243,12 @@ class Comparison(tk.Toplevel):
                 old = self.board.record or {}
                 if old.get("prompt_labels") and old.get("prompts") == prompts:
                     info["prompt_labels"] = old["prompt_labels"]
+                else:
+                    builds = [build_name(p) for p in prompts]
+                    if any(builds):
+                        info["prompt_labels"] = [
+                            b or f"Prompt {i}" for i, b in enumerate(builds, 1)
+                        ]
                 request.update(info)
             else:
                 request["weights"] = str(weights)

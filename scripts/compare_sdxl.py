@@ -80,6 +80,15 @@ def validate(options):
         except ValueError:
             raise ValueError(f"Set {key} between {low} and {high}.") from None
         result[key] = value
+    if options.get("pose_steps"):
+        try:
+            delay = int(str(options["pose_steps"]))
+        except ValueError:
+            raise ValueError("Enter a whole number of base-only steps.") from None
+        if not 0 <= delay < result["steps"]:
+            raise ValueError("Base-only steps must be lower than the sampling steps.")
+        if delay:
+            result["pose_steps"] = delay
     return result
 
 
@@ -89,7 +98,32 @@ def progress(message, percent):
     print(json.dumps({"message": message, "percent": percent}), flush=True)
 
 
-def load_renderer(model, settings, count):
+def check_prompt_budget(pipe, prompts, negative_prompt):
+    """Reject text that SDXL would silently drop. Leave the user's prompts intact."""
+    fields = [(f"Prompt {i}", text) for i, text in enumerate(prompts, 1)]
+    fields.append(("Negative prompt", negative_prompt))
+    for field, text in fields:
+        for tokenizer in (pipe.tokenizer, pipe.tokenizer_2):
+            ids = tokenizer(text, truncation=False, verbose=False).input_ids
+            limit = tokenizer.model_max_length
+            if len(ids) > limit:
+                # CLIP reserves the final position for the end-of-text token.
+                lost = tokenizer.decode(ids[limit - 1 : -1], skip_special_tokens=True).strip()
+                # A split word like "leotard" can decode as just "otard".
+                start = text.lower().rfind(lost.lower())
+                if 0 < start < len(text):
+                    while start and text[start - 1].isalnum():
+                        start -= 1
+                    lost = text[start:]
+                if len(lost) > 100:
+                    lost = lost[:100] + "…"
+                raise ValueError(
+                    f"{field} is too long ({len(ids)} tokens, limit {limit}). "
+                    f"Shorten it by {len(ids) - limit} to keep “{lost}”."
+                )
+
+
+def load_renderer(model, settings, count, *, studio=False):
     os.environ.update(HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", TRANSFORMERS_OFFLINE="1")
     progress("Starting local inference", 2)
     import torch
@@ -108,8 +142,9 @@ def load_renderer(model, settings, count):
     if not (config / "model_index.json").is_file():
         raise FileNotFoundError(f"Missing SDXL configuration and tokenizers in {cache}.")
     progress("Loading the SDXL base model", 6)
+    options = {"add_watermarker": False} if studio else {}
     pipe = StableDiffusionXLPipeline.from_single_file(
-        str(model), config=str(config), local_files_only=True, torch_dtype=torch.float16
+        str(model), config=str(config), local_files_only=True, torch_dtype=torch.float16, **options
     )
     scheduler = (
         EulerAncestralDiscreteScheduler
@@ -131,10 +166,12 @@ def load_renderer(model, settings, count):
         width // pipe.vae_scale_factor,
     )
 
-    def render(label, number, case=None):
+    def render(label, number, case=None, *, delayed_strength=None):
         start = 14 + 82 * number // count
         progress(label, start)
         prompt, seed = case or (settings["prompt"], settings["seed"])
+        # A renderer can also be reused for cases from several saved comparisons.
+        check_prompt_budget(pipe, [prompt], settings["negative_prompt"])
         # Restart the complete noise sequence per cell. Euler a also consumes noise at each step.
         generator = torch.Generator(device="cpu").manual_seed(seed)
         noise = torch.randn(shape, generator=generator, dtype=torch.float32).to(
@@ -142,9 +179,11 @@ def load_renderer(model, settings, count):
         )
 
         def update(pipeline, index, timestep, values):
+            if delayed_strength is not None and index + 1 == settings["pose_steps"]:
+                activate(pipeline, delayed_strength)
             progress(
                 f"{label}  ·  {index + 1} / {steps}",
-                14 + 82 * (number * steps + index + 1) // (steps * count),
+                14 + (48 if studio else 82) * (number * steps + index + 1) // (steps * count),
             )
             return values
 
@@ -163,6 +202,32 @@ def load_renderer(model, settings, count):
     return pipe, render
 
 
+def refine_detail(pipe, image, settings):
+    """Continue the same composition at 1.5x resolution with the same active LoRA."""
+    import torch
+    from diffusers import AutoPipelineForImage2Image
+
+    progress("Rendering fine detail", 63)
+    detail = AutoPipelineForImage2Image.from_pipe(pipe, add_watermarker=False)
+    detail.set_progress_bar_config(disable=True)
+    larger = detail.image_processor.resize(image, image.height * 3 // 2, image.width * 3 // 2)
+
+    def update(pipeline, index, timestep, values):
+        progress(f"Fine detail  ·  {index + 1} / 7", 63 + 32 * (index + 1) // 7)
+        return values
+
+    return detail(
+        image=larger,
+        prompt=settings["prompt"],
+        negative_prompt=settings["negative_prompt"],
+        strength=0.30,
+        num_inference_steps=24,
+        guidance_scale=settings["guidance"],
+        generator=torch.Generator(device="cpu").manual_seed(settings["seed"]),
+        callback_on_step_end=update,
+    ).images[0]
+
+
 def install_adapter(pipe, weights):
     pipe.load_lora_weights(
         str(weights.parent),
@@ -179,13 +244,21 @@ def activate(pipe, strength):
         raise RuntimeError("Expected exactly one active LoRA.")
 
 
+def render_adapter(pipe, render, settings, strength, label, number, case=None):
+    """Optionally let the base establish the pose before applying identity."""
+    if settings.get("pose_steps"):
+        activate(pipe, 0.0)
+        return render(label, number, case, delayed_strength=strength)
+    activate(pipe, strength)
+    return render(label, number, case)
+
+
 def generate(model, weights, settings):
     pipe, render = load_renderer(model, settings, 2)
     before = render("Without LoRA", 0)
     progress("Applying LoRA", 55)
     install_adapter(pipe, weights)
-    activate(pipe, settings["strength"])
-    after = render("With LoRA", 1)
+    after = render_adapter(pipe, render, settings, settings["strength"], "With LoRA", 1)
     if before.tobytes() == after.tobytes():
         raise RuntimeError("Both images were identical. Check the selected LoRA and strength.")
     return before, after
@@ -380,6 +453,9 @@ def grid(run, request):
         with Path(row["weights"]).open("rb") as stream:
             row["lora_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
     pipe, render = load_renderer(model, settings, total)
+    # Check even the last row before committing any time to earlier rows.
+    if hasattr(pipe, "tokenizer"):
+        check_prompt_budget(pipe, prompts, settings["negative_prompt"])
     for case in grid_cases(record):
         if images:
             pipe.unload_lora_weights()
@@ -390,15 +466,85 @@ def grid(run, request):
                 pipe.unload_lora_weights()
             install_adapter(pipe, Path(row["weights"]))
             for value in levels:
-                activate(pipe, value)
                 label = f"{len(images) + 1}/{total}  ·  {row['step']} × {value:g}"
-                accept(render(label, len(images), case))
+                accept(render_adapter(pipe, render, settings, value, label, len(images), case))
     progress("Finishing grid", 98)
     record["created"] = datetime.now(UTC).isoformat()
     result = {"grid": record}
     if request.get("save", True):
         result["result"] = str(save_grid(run, record, images))
     return result
+
+
+def create_image(run, model, weights, settings, fine, scene, renderer=None):
+    """One trained image, with an optional second pass sharing the same loaded pipeline."""
+    with weights.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    source = model.stat()
+    base_file = [source.st_size, source.st_mtime_ns]
+    draft_image = None
+    for path in sorted((run / "creations").glob("*/settings.json"), reverse=True):
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            if (
+                saved["settings"] != settings
+                or saved["model"] != str(model)
+                or saved["lora_sha256"] != digest
+                or saved.get("base_file") != base_file
+                or saved["scene"] != scene
+                or saved.get("generator") != "Trainime SDXL"
+            ):
+                continue
+            standard = path.parent / "standard.png"
+            if not standard.is_file():
+                continue
+            if saved["image"] == ("detail.png" if fine else "standard.png"):
+                if (path.parent / saved["image"]).is_file():
+                    return {"result": str(path.parent), "reused": True}
+            draft_image = standard
+        except (KeyError, OSError, TypeError, ValueError):
+            continue
+    pipe, render = renderer or load_renderer(model, settings, 1, studio=True)
+    if not renderer:
+        install_adapter(pipe, weights)
+    if draft_image:
+        from PIL import Image
+
+        activate(pipe, settings["strength"])
+        with Image.open(draft_image) as image:
+            first = image.convert("RGB")
+    else:
+        first = render_adapter(pipe, render, settings, settings["strength"], "Rendering", 0)
+    now = datetime.now(UTC)
+    folder = run / "creations" / f"{now:%Y%m%dT%H%M%SZ}-{uuid4().hex[:8]}"
+    folder.mkdir(parents=True)
+    record = {
+        "created": now.isoformat(),
+        "base_file": base_file,
+        "scene": scene,
+        "model": str(model),
+        "weights": str(weights),
+        "lora_sha256": digest,
+        "step": saved_step(weights),
+        "settings": dict(settings),
+        "generator": "Trainime SDXL",
+    }
+
+    def publish(image, name):
+        image.save(folder / name)
+        record.update(image=name, resolution=list(image.size))
+        draft = folder / "settings.tmp"
+        draft.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+        draft.replace(folder / "settings.json")
+
+    publish(first, "standard.png")
+    if fine:
+        print(json.dumps({"standard": str(folder)}), flush=True)
+        refined = refine_detail(pipe, first, settings)
+        progress("Saving detail", 98)
+        record["refinement"] = {"scale": 1.5, "steps": 24, "strength": 0.30}
+        publish(refined, "detail.png")
+    return {"result": str(folder)}
 
 
 def compare(run, request):
@@ -410,6 +556,10 @@ def compare(run, request):
     weight_run(run, weights)
     if any(not p.is_file() or p.suffix.lower() != ".safetensors" for p in (model, weights)):
         raise ValueError("Select local .safetensors files for the model and LoRA.")
+    if request.get("action") == "create":
+        return create_image(
+            run, model, weights, settings, request.get("fine", False), request.get("scene", "")
+        )
     before, after = generate(model, weights, settings)
     progress("Finishing both originals", 98)
     with weights.open("rb") as stream:

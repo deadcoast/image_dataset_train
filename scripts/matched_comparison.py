@@ -108,9 +108,15 @@ def _existing(run, record, available):
     for path in sorted((run / "grids").glob("*/settings.json"), reverse=True):
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))
-            keys = ("model", "scheduler", "strengths", "rows", "control_source")
+            keys = ("model", "scheduler", "strengths")
             if any(saved.get(key) != record[key] for key in keys):
                 continue
+            # A checkpoint sweep may have tested this exact candidate together
+            # with several siblings. Reuse only its column and the matching case.
+            column, _ = _column(saved, record["rows"][1], saved["strengths"], required=False)
+            if column is None:
+                continue
+            stride = 1 + len(saved["rows"]) * len(saved["strengths"])
             if not (path.parent / "grid.png").is_file():
                 continue
             cases = engine.grid_cases(saved)
@@ -119,8 +125,8 @@ def _existing(run, record, available):
                 continue
             exact = all(saved.get(key) == value for key, value in record.items())
             for i, name in enumerate(engine.grid_files(saved)):
-                case = cases[i // 3]
-                candidate = i % 3 == 2 and case in wanted
+                case = cases[i // stride]
+                candidate = i % stride == column and case in wanted
                 if not exact and not candidate:
                     continue
                 file = path.parent / name
@@ -161,11 +167,11 @@ def compare(run, baseline, candidate, grids, *, prompt_number=None, seed=None, d
     available = {}
     completed = {}
     for record, controls in jobs:
-        if any(
-            record["settings"][k] != settings[k] for k in settings if k not in ("prompt", "seed")
+        if record["settings"] != dict(
+            settings, prompt=record["settings"]["prompt"], seed=record["settings"]["seed"]
         ):
             raise ValueError(
-                "Select grids with the same sampler, size, steps, CFG and negative prompt."
+                "Use the same sampler, size, steps, base-only steps, CFG and negative prompt."
             )
         cached = _existing(run, record, available)
         if cached:
@@ -184,7 +190,8 @@ def compare(run, baseline, candidate, grids, *, prompt_number=None, seed=None, d
     if total:
         pipe, render = engine.load_renderer(model, settings, total)
         engine.install_adapter(pipe, candidate)
-        engine.activate(pipe, 1.0)
+        if not settings.get("pose_steps"):
+            engine.activate(pipe, 1.0)
 
     saved = []
     generated = {}
@@ -204,7 +211,12 @@ def compare(run, baseline, candidate, grids, *, prompt_number=None, seed=None, d
                 if case not in generated:
                     index = len(generated)
                     label = f"{index + 1}/{total} · Step {rows[1]['step']:,} · Seed {case[1]}"
-                    generated[case] = render(label, index, case)
+                    if settings.get("pose_steps"):
+                        generated[case] = engine.render_adapter(
+                            pipe, render, settings, 1.0, label, index, case
+                        )
+                    else:
+                        generated[case] = render(label, index, case)
                 result = generated[case]
             if result.tobytes() == images[-2].tobytes():
                 raise RuntimeError(

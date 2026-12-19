@@ -159,6 +159,29 @@ def edit_grid(owner):
     entry.focus_set()
 
 
+# Square size relative to the shorter side, then position in the vertical margin.
+# Fixed framing keeps scale and ground position comparable across versions.
+CROPS = {
+    "Upper crop": (2 / 3, 0),
+    "Torso + hips": (2 / 3, 0.25),
+    "Center crop": (0.5, 0.5),
+    "Feet + floor": (0.5, 1),
+}
+
+
+def frame_image(image, framing):
+    if framing not in CROPS:
+        return image
+    scale, position = CROPS[framing]
+    side = max(1, int(min(image.size) * scale))
+    if framing == "Feet + floor":
+        # A long stride can put either shoe outside a centered square.
+        return image.crop((0, image.height - side, image.width, image.height))
+    left = (image.width - side) // 2
+    top = int((image.height - side) * position)
+    return image.crop((left, top, left + side, top + side))
+
+
 class GridBrowser(tk.Frame):
     def __init__(self, parent, pair_view, use_cell, export_cell=None):
         super().__init__(parent, bg=WASH, padx=16, pady=10)
@@ -207,10 +230,10 @@ class GridBrowser(tk.Frame):
             controls,
             state="readonly",
             width=14,
-            values=("Full frame", "Upper crop", "Center crop", "Fit all"),
+            values=("Full frame", *CROPS, "Fit all"),
         )
         self.zoom.current(0)
-        self.zoom.bind("<<ComboboxSelected>>", lambda _: self.redraw(focus=True))
+        self.zoom.bind("<<ComboboxSelected>>", self.change_framing)
         self.tools = tk.Frame(self, bg=PAPER, padx=6, pady=6)
         self.pin = button(
             self.tools, "Pin selection on left", lambda: self.select(self.b, pin=True)
@@ -312,7 +335,6 @@ class GridBrowser(tk.Frame):
             self.files.pack(side="right", padx=6)
             self.more.pack(side="right")
             self.heading.pack(side="left", fill="x", expand=True)
-            self.zoom.pack(side="right")
             self.labels.pack_forget()
         else:
             for tab in self.tabs.values():
@@ -320,6 +342,8 @@ class GridBrowser(tk.Frame):
             self.use.pack(side="right")
             self.more.pack(side="right", padx=6)
             self.labels.pack(fill="x", pady=(8, 0))
+        if mode != "1:1":
+            self.zoom.pack(side="right")
         if self.multi:
             self.pager.pack(side="right")
             self.filters.pack(side="left")
@@ -346,7 +370,12 @@ class GridBrowser(tk.Frame):
         label(
             dialog,
             f"Seed {seed}   ·   {settings['size']}   ·   {settings.get('sampler', 'Euler')}   ·   "
-            f"{settings['steps']} sampling steps   ·   CFG {settings['guidance']:g}",
+            f"{settings['steps']} sampling steps   ·   CFG {settings['guidance']:g}"
+            + (
+                f"   ·   {settings['pose_steps']} base-only steps"
+                if settings.get("pose_steps")
+                else ""
+            ),
             10,
             MUTED,
         ).pack(anchor="w", pady=(4, 12))
@@ -459,7 +488,8 @@ class GridBrowser(tk.Frame):
         self.suggested = None
         # A saved visual review compares these specific weights across runs.
         # The automatic tag suggestion applies only within its own training run.
-        self.review_summary = ""
+        # A matched review can report a tie or a shared failure without picking a LoRA.
+        self.review_summary = "" if record.get("review_pick") else record.get("review_summary", "")
         if record.get("review_pick") or any("run" in item for item in record["rows"]):
             recommended = None
             for item in record["rows"]:
@@ -629,6 +659,8 @@ class GridBrowser(tk.Frame):
                 self.review_summary
                 or "Suggested checkpoint. Double-click to compare. Export saves the selected LoRA."
             )
+        elif self.review_summary:
+            hint["Grid"] = self.review_summary
         cases = self.record.get("case_notes")
         if isinstance(cases, list) and self.a is not None:
             case = self.b // self.stride
@@ -673,6 +705,12 @@ class GridBrowser(tk.Frame):
         if subtitle:
             line(subtitle, self.sub_font, 10, "#c2d8df" if dark else MUTED)
 
+    def change_framing(self, event):
+        if self.mode == "Grid":
+            self.redraw(focus=True)
+        else:
+            self.switch(self.mode, keep_view=True)
+
     def redraw(self, focus=False):
         self.pending = None
         if not self.record or self.mode != "Grid":
@@ -683,7 +721,8 @@ class GridBrowser(tk.Frame):
             return
         self.header.delete("all")
         self.canvas.delete("all")
-        overview = self.zoom.get() == "Fit all"
+        framing = self.zoom.get()
+        overview = framing == "Fit all"
         # Allow sufficient space for two named training runs at the same step.
         self.gutter = min(
             190 if self.by_case else 152,
@@ -698,8 +737,8 @@ class GridBrowser(tk.Frame):
             if overview
             else min(h - 1, max(130, round(self.cell * 1.43)))
         )
-        if self.zoom.get().endswith("crop"):
-            self.height = min(h - 1, self.cell)
+        if framing in CROPS:
+            self.height = min(h - 1, self.cell // 2 + 5 if framing == "Feet + floor" else self.cell)
         self.height = max(64, self.height)
         self.full_w = self.gutter + len(columns) * self.cell
         self.full_h = len(rows) * self.height
@@ -715,7 +754,7 @@ class GridBrowser(tk.Frame):
             self.header.create_line(x, 9, x, 45, fill=MUTED)
             self.caption(self.header, heading, sub, x + self.cell // 2, 27, self.cell - 10)
         self.header.xview_moveto(self.canvas.xview()[0])
-        key = (self.cell, self.height, self.zoom.get())
+        key = (self.cell, self.height, framing)
         if getattr(self, "last_size", None) != key:
             self.thumbs = {}
             self.last_size = key
@@ -755,14 +794,7 @@ class GridBrowser(tk.Frame):
                     continue
                 if index not in self.thumbs:
                     size = self.cell - 10, self.height - 10
-                    source = self.images[index]
-                    if self.zoom.get().endswith("crop"):
-                        width, height = source.size
-                        upper = self.zoom.get() == "Upper crop"
-                        side = min(width, height) * (4 if upper else 3) // 6
-                        left = (width - side) // 2
-                        top = 0 if upper else (height - side) // 2
-                        source = source.crop((left, top, left + side, top + side))
+                    source = frame_image(self.images[index], framing)
                     tile = ImageOps.contain(source, size, method=Image.Resampling.LANCZOS)
                     self.thumbs[index] = ImageTk.PhotoImage(tile, master=self.canvas)
                 self.canvas.create_image(cx, cy, image=self.thumbs[index])
@@ -853,7 +885,6 @@ class GridBrowser(tk.Frame):
         for name, item in self.tabs.items():
             item.config(bg=ACCENT if name == mode else "#e3edee", fg=PAPER if name == mode else INK)
         self.update_actions()
-        self.zoom.config(state="readonly" if mode == "Grid" else "disabled")
         if mode == "Grid":
             self.pair.pack_forget()
             self.viewport.pack(fill="both", expand=True, pady=(8, 0))
@@ -864,13 +895,11 @@ class GridBrowser(tk.Frame):
             self.pair.update_idletasks()
             self.pair.focus_set()
             self.pair.mode = mode
-            self.pair.show(
-                [
-                    self.reference_image if self.a is None else self.images[self.a],
-                    self.images[self.b],
-                ],
-                keep_view=keep_view,
-            )
+            left = self.reference_image if self.a is None else self.images[self.a]
+            images = [left, self.images[self.b]]
+            if mode != "1:1":
+                images = [frame_image(image, self.zoom.get()) for image in images]
+            self.pair.show(images, keep_view=keep_view)
 
     def reference(self):
         path = filedialog.askopenfilename(

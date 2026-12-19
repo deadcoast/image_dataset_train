@@ -184,8 +184,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     preset.add_argument(
         "--preset",
-        choices=["character", "style", "concept", "keep"],
-        help="choose automatic training and preview settings",
+        choices=["character", "style", "concept", "keep", "curated"],
+        help="use curated for a folder with selection.json and captioned PNGs",
     )
     train.add_argument(
         "--body-references", type=Path, nargs="+", metavar="IMAGE",
@@ -375,7 +375,9 @@ def main(argv: list[str] | None = None) -> int:
             from image_dataset_train.training import train_lora
 
             if args.body_references and not (args.refine_run and args.review_before_training):
-                raise ValueError("Use --body-references with --refine-run and --review-before-training.")
+                raise ValueError(
+                    "Use --body-references with --refine-run and --review-before-training."
+                )
             if args.reduce_head_weight and not args.body_references:
                 raise ValueError("--reduce-head-weight needs --body-references.")
             return train_lora(args)

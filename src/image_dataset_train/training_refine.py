@@ -13,6 +13,66 @@ from image_dataset_train.training_pairs import read_pairs, scene_warning, write_
 from image_dataset_train.training_progress import report
 
 
+def _sha(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _append_references(args, target, pairs, stems, meta, reserved):
+    if not args.review_before_training:
+        raise ValueError("Review the new full-body images and captions before training.")
+    seen = {p.get("origin_hash") for p in pairs} | reserved
+    seen.update(_sha(target / p["file_name"]) for p in pairs)
+    if meta.get("export"):
+        manifest = Path(meta["export"]) / "manifest.jsonl"
+        if manifest.is_file():
+            for line in manifest.read_text(encoding="utf-8").splitlines():
+                row = json.loads(line)
+                if row["split"] != "train":
+                    seen.add(row["image_sha256"])
+    for selected in args.body_references:
+        image = selected.expanduser().resolve(strict=True)
+        suffix = image.suffix.lower()
+        if suffix not in {".png", ".jpg", ".jpeg", ".webp"} or not image.is_file():
+            raise ValueError(f"Unsupported full-body reference: {image.name}")
+        digest = _sha(image)
+        if digest in seen:
+            continue
+        seen.add(digest)
+        with Image.open(image) as original:
+            original.verify()
+        caption = image.with_suffix(".txt")
+        text = ""
+        if caption.is_file():
+            text = " ".join(caption.read_text(encoding="utf-8-sig").split())
+        text = text or "solo, adult woman, full body"
+        if args.trigger and args.trigger.casefold() not in {
+            tag.strip().casefold() for tag in text.split(",")
+        }:
+            text = f"{args.trigger}, {text}"
+        stem = f"body-{digest[:16]}"
+        if stem in stems:
+            raise ValueError(f"Duplicate training filename: {stem}")
+        stems.add(stem)
+        dest = target / (stem + suffix)
+        shutil.copyfile(image, dest)
+        dest.with_suffix(".txt").write_text(text, encoding="utf-8")
+        item = dict(
+            file_name=dest.name,
+            source=str(image),
+            origin_hash=digest,
+            crop=None,
+            framing="full body",
+            text=text,
+            excluded=False,
+            added_reference=True,
+            flags=["New full-body reference. Check the caption and pose."],
+        )
+        if args.reduce_head_weight:
+            item["head_attenuation_end"] = 0.18
+        pairs.append(item)
+
+
 def refine_pairs(args, output):
     if args.workspace or args.captions:
         raise ValueError("Refining reuses the previous captions. Omit --workspace and --captions.")
@@ -58,10 +118,23 @@ def refine_pairs(args, output):
 
     pairs = []
     stems = set()
+    reserved = set(meta.get("validation_hashes", []))
+    selection = previous / "selection.json"
+    if selection.is_file():
+        for filename in json.loads(selection.read_text(encoding="utf-8")).get("validation", []):
+            path = Path(source) / Path(filename).name
+            if path.is_file():
+                reserved.add(_sha(path))
     for row in read_pairs(previous):
         if not isinstance(row, dict):
             raise ValueError("Invalid training pair.")
         if row.get("excluded") or row.get("split", "train") != "train":
+            if row.get("split", "train") != "train":
+                held = images / Path(row["file_name"]).name
+                if row.get("origin_hash"):
+                    reserved.add(row["origin_hash"])
+                if held.is_file():
+                    reserved.add(_sha(held))
             continue
         filename = row.get("file_name")
         if not isinstance(filename, str) or re.search(r"[/\\:]", filename):
@@ -76,9 +149,9 @@ def refine_pairs(args, output):
         for path in (image, caption):
             if not path.is_file() or path.resolve() != path or not path.stat().st_size:
                 raise ValueError(f"Missing or linked training file: {path.name}")
-        # Only direct export copies retain the origin hash. Legacy runs may re-encode.
+        # Direct copies retain the origin hash. Legacy runs may re-encode.
         same_bytes = (
-            meta.get("export")
+            (meta.get("export") or preset == "curated" or row.get("added_reference"))
             and not row.get("crop")
             and Path(row.get("source", filename)).suffix.lower() != ".bmp"
         )
@@ -109,6 +182,15 @@ def refine_pairs(args, output):
         image = images / row["file_name"]
         for path in (image, image.with_suffix(".txt")):
             shutil.copyfile(path, target / path.name)
+    notice = ""
+    if getattr(args, "body_references", None):
+        initial = len(pairs)
+        _append_references(args, target, pairs, stems, meta, reserved)
+        added = len(pairs) - initial
+        skipped = len(args.body_references) - added
+        notice = f"Added {added} full-body references. "
+        if skipped:
+            notice += f"Skipped {skipped} duplicates or validation images. "
     write_pairs(output, pairs)
     metadata = dict(
         preset=preset,
@@ -118,8 +200,10 @@ def refine_pairs(args, output):
         compare_to=previous.name,
         compare_to_label=meta.get("display_name") or previous.name,
         refined_from=str(previous),
-        warning=scene_warning(pairs),
+        warning=(notice + scene_warning(pairs)).strip(),
     )
     if meta.get("export"):
         metadata["export"] = meta["export"]
+    if reserved:
+        metadata["validation_hashes"] = sorted(reserved)
     return previous, settings, metadata, pairs

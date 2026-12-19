@@ -23,6 +23,15 @@ def pair(tmp_path, monkeypatch):
     return engine, request, images
 
 
+def test_optional_pose_steps_are_recorded_only_when_used(pair):
+    engine, request, _ = pair
+    settings = request["settings"]
+    assert engine.validate(dict(settings, pose_steps="0")) == settings
+    assert engine.validate(dict(settings, pose_steps="6"))["pose_steps"] == 6
+    with pytest.raises(ValueError, match="Base-only"):
+        engine.validate(dict(settings, pose_steps=settings["steps"]))
+
+
 def test_private_preview_stays_in_memory_until_saved(tmp_path, pair):
     engine, request, images = pair
     request["save"] = False
@@ -85,7 +94,7 @@ def test_prompt_and_seed_validation_and_legacy_sampler(pair):
 def test_full_body_presets_switch_cleanly_and_keep_the_scene(monkeypatch):
     pytest.importorskip("tkinter")
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
-    from trainime_compare import BODY_PRESETS, full_body_prompt
+    from trainime_compare import BODY_PRESETS, full_body_prompt, softer_contours
 
     scene = (
         "example, solo, 35 year old adult woman, upper body portrait, jacket, anime illustration"
@@ -101,6 +110,86 @@ def test_full_body_presets_switch_cleanly_and_keep_the_scene(monkeypatch):
     assert "mature adult" in seated and "seated, holding a cup" in seated
     assert "empty hands" not in seated and "standing" not in seated
     assert "large_breasts" not in seated
+    assert "standing" in full_body_prompt("id, running shorts, running shoes", "Medium · soft")
+    side = full_body_prompt(
+        "id, front view, standing, arms at sides, 35 year old adult woman, black leotard",
+        "Small · slim",
+        {"Upper chest": "shallow chest", "Bust": "medium breasts"},
+        view="Side view",
+    )
+    assert "from side, profile" in side and "shallow chest" in side
+    assert "medium breasts" in side and "small breasts" not in side
+    assert "front view" not in side and "standing sideways" in side
+    old = (
+        "ruth, compact build, athletic, toned thighs, defined calves, fit, defined shoulders, "
+        "firm glutes, 35 year old adult woman, navy shorts, outdoor track"
+    )
+    for name in BODY_PRESETS:
+        revised = full_body_prompt(old, name)
+        assert "navy shorts, outdoor track" in revised
+        for tag in (
+            "athletic",
+            "toned thighs",
+            "defined calves",
+            "fit",
+            "defined shoulders",
+            "firm glutes",
+        ):
+            assert tag not in revised.split(", ")
+    assert "toned thighs" in full_body_prompt(old, "Small · slim", {"Thighs": "toned thighs"})
+    walking = full_body_prompt("id, standing, front view, 35 year old adult woman", "Small · slim",
+                               view="Walking")
+    assert "walking, facing right" in walking and "standing" not in walking
+    assert "front view" not in walking
+    avoid = softer_contours("blur, thick_thighs")
+    assert avoid.startswith("blur, thick_thighs, muscular female")
+    assert "thick thighs" not in avoid and softer_contours(avoid) == avoid
+
+
+def test_medium_pair_replaces_legacy_build_and_keeps_manual_overrides(monkeypatch):
+    pytest.importorskip("tkinter")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from trainime_compare import BUILD_SETS, build_name, full_body_prompt
+
+    old = (
+        "ruth, solo, full body, from side, walking, facing right, looking ahead, mid-stride, "
+        "medium build, soft waist, medium breasts, rounded hips, soft thighs, "
+        "moderate chest depth, 35 year old adult woman, black leotard, barefoot, anime illustration"
+    )
+    pair = BUILD_SETS["Medium pair • natural and soft"]
+    natural, soft = [full_body_prompt(old, name, view="Walking") for name in pair]
+    assert build_name(old) == build_name(soft) == pair[1]
+    assert build_name(natural) == pair[0]
+    for prompt in (natural, soft):
+        assert prompt.count("small breasts") == 1
+        assert "medium breasts" not in prompt and "mid-stride" not in prompt
+        assert "heel down, trailing toes on ground, contact shadow" in prompt
+        assert "35 year old adult woman, black leotard, barefoot" in prompt
+    assert "straight hips, slender legs" in natural
+    assert "soft belly, rounded hips, soft thighs" in soft
+    standing = full_body_prompt(soft, pair[1], view="Front")
+    assert "rounded hips, plump thighs" in standing
+    assert full_body_prompt(standing, pair[1], view="Walking") == soft
+    assert full_body_prompt(soft, pair[0], view="Walking") == natural
+    custom = full_body_prompt(
+        soft, pair[1], {"Bust": "medium breasts", "Hips": "straight hips"}, view="Front"
+    )
+    assert "medium breasts" in custom and "small breasts" not in custom
+    assert "straight hips" in custom and "rounded hips" not in custom
+    assert "trailing toes" not in custom and "contact shadow" not in custom
+
+
+def test_foot_view_preserves_both_edges_of_a_long_stride(monkeypatch):
+    pytest.importorskip("tkinter")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from trainime_grid import frame_image
+
+    image = Image.new("RGB", (832, 1216))
+    image.putpixel((0, 1215), (255, 0, 0))
+    image.putpixel((831, 1215), (0, 0, 255))
+    feet = frame_image(image, "Feet + floor")
+    assert feet.size == (832, 416)
+    assert feet.tobytes() == image.crop((0, 800, 832, 1216)).tobytes()
 
 
 def test_same_step_from_two_runs_retains_identity_and_separate_files(tmp_path, pair, monkeypatch):

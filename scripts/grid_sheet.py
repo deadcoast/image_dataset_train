@@ -73,6 +73,8 @@ def sheet(record, images, *, tile_width=310):
         f"{settings.get('sampler', 'Euler')}   ·   {settings['steps']} sampling steps   ·   "
         f"Guidance {settings['guidance']:g}   ·   {settings['size']}"
     )
+    if settings.get("pose_steps"):
+        details += f"   ·   {settings['pose_steps']} base-only steps"
     draw.rectangle((0, 0, width, heading - 1), fill=INK)
     text(edge, 21, "TRAINIME   /   MODEL COMPARISON", small, MINT)
     text(right, 51, seed, number, PAPER, "rm")

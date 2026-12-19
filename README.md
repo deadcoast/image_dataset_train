@@ -3,10 +3,56 @@
 Train an SDXL LoRA from an image directory, or prepare a portable dataset for
 another trainer. Source images and existing captions stay unchanged.
 
+## Create an image
+
+Open [train.cmd](train.cmd). A local run with a `create.json` profile opens
+on **Create** with its chosen checkpoint and example scene. For any other
+trained run, select it in **Training & history** and click **Create**.
+
+1. Select a scene or write your own. The profile adds the character cues.
+2. Click **Generate**. **Random** varies the seed. **Use shown** repeats the
+   seed of the image on screen. Opening **History** restores a saved image.
+3. **Fine detail** saves the standard render first, then uses the same LoRA
+   to render at 1.5× resolution. Turn it off for a faster pass. **View** lets
+   you compare the two versions or another saved result, including a draggable
+   divider and synchronized detail views.
+
+Images and settings stay in the run's `creations` folder, separate from
+training inputs. An exact repeat can reopen a saved render without loading
+the GPU. The Create renderer skips the optional pixel watermark and records
+the generator in the saved settings. **Compare & advanced settings** opens
+the original base-versus-LoRA and checkpoint tools.
+
+## Ruth references
+
+Open **Ruth references** to search the local copy by outfit, pose or detail.
+The starting selection contains ten Morph B images from Extra Time, Blooming
+Confidence, Rain Check and Side Pocket. Extra Time supplies the face and
+forward step. The six T1 body references still await creator selection.
+**Creator approved** narrows the list to approved looks. Self-reviewed
+looks are available for visual comparison only.
+
+- **Compare to sample** shows a saved example beside the reference. Load a
+  different result from **History** to check it against the same reference.
+- **Use in Create** fills an editable scene with that frame's hair, clothes
+  and pose. Generation uses the prompt and the selected LoRA. The database
+  image stays available for comparison.
+- **Include look in training** adds or removes all its views. **Train on …**
+  opens setup for a separate LoRA with the activation word `ruth-warbux`.
+  The initial ten images default to 300 steps with face and outdoor walking
+  previews every 100 steps. All selected views go into training. No views
+  are automatically held out. The studio backgrounds get less weight.
+
+The app reads its own copy under `data/characters/ruth`. **Refresh copy**
+checks the sibling `ruth_warbux` folder on demand. For a fresh checkout,
+run `python -B scripts/ruth_library.py "C:\github\ruth_warbux"` once before
+opening Trainime. Import reads the selected manifests and verifies the PNGs.
+It skips superseded rotations, drafts and other body types.
+
 ## Train from a folder
 
-1. Double-click [train.cmd](train.cmd) on Windows and choose **Train from a
-   folder**.
+1. Double-click [train.cmd](train.cmd) on Windows. Open **Training & history**
+   and choose **Train from a folder**.
 2. Choose **Character**, **Style** or **Concept**. The prompt word defaults
    to a shared caption identifier or the LoRA name. **Advanced settings**
    lets you change the base model or step count.
@@ -38,13 +84,36 @@ immediately with the Character defaults.
   and cropping. **Review a copy** pauses before training. In the review window,
   **Choose images** shows thumbnails and lets you filter by filename or caption.
   Removing an original removes its crops too. **Edit tags in bulk** changes
-  whole comma-separated tags across included images. Save your changes and
-  choose **Continue training** to train fresh weights on this set.
+  whole comma-separated tags across included images.
+- **Add full-body references** brings additional originals into the copy. Check
+  their captions before training. For alternate hairstyles you can lower the
+  weight of the top 18% of those images. This assumes a standing figure near
+  the top of the frame.
+- **Start from** defaults to the base model. Choosing an existing checkpoint
+  starts a separate run with those LoRA weights and a fresh optimizer. The
+  default is 180 additional steps. Step numbers in that run count new steps.
 - **Compare with saved test** reuses the baseline checkpoint and base images
   from an earlier grid. Choose the new checkpoint, the test and the previous
-  checkpoint. The dialog shows how many images need generating. Both use
+  checkpoint. Select a single prompt and seed to retry a failure. Both use
   strength 1.0 and the saved prompts, seeds, model and generation settings.
   **View results** reopens saved grids without using the GPU.
+- In **Compare → Show settings**, place the cursor on a scene and choose
+  **Full-body presets**. **Medium pair** creates two rows with the same scene.
+  Both request a small bust. Natural uses a straighter waist and slimmer legs.
+  Soft adds fullness at the waist, hips and thighs. Walking uses a milder
+  thigh cue to keep the side profile in range. Choose one build to change
+  individual features, or **All five builds** to compare the full range.
+  These are prompt cues. They cannot set anatomical measurements exactly.
+  The five builds default to softer contours. The checkbox for muscle and
+  bulk exclusions adds terms to the shared negative prompt when applied.
+  **Walking** asks for the leading heel and trailing toes to meet the ground
+  and adds a contact shadow. It offers six base-only steps for the entire
+  grid. Check **Feet + floor** or **Torso + hips** to compare the same area
+  on each image. Reopening a saved grid keeps its exact settings.
+- When a LoRA keeps changing the pose, try **Advanced settings → Base-only
+  steps**. With 6 of 28 steps the base model sets the initial composition,
+  then the LoRA runs at your chosen strength for the remaining 22. Use 0 for
+  the usual full-strength comparison. More base-only steps can weaken likeness.
 
 **Training data** shows the images and captions used in a run. **Files &
 tools** opens the training previews, weights and run folder. To reuse an

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import re
 from collections import Counter
@@ -15,6 +16,7 @@ from image_dataset_train.character_tags import (
     conflicting_traits,
     identity_traits,
 )
+from image_dataset_train.exporting import _checked, _path
 
 
 def write_pairs(output, pairs):
@@ -27,6 +29,67 @@ def read_pairs(output):
     return [
         json.loads(s) for s in (output / "pairs.jsonl").read_text(encoding="utf-8").splitlines()
     ]
+
+
+def stage_curated(source: Path, output: Path, trigger: str | None):
+    """Copy only the selected PNGs and their exact captions into the trainer's private folder."""
+    manifest = _path(source, "selection.json")
+    selection = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    if not isinstance(selection, dict):
+        raise ValueError("Expected a selection.json object.")
+    word = selection.get("trigger")
+    if not isinstance(word, str) or not re.fullmatch(r"[\w-]{1,40}", word):
+        raise ValueError("Missing or invalid trigger in selection.json.")
+    if trigger is not None and trigger != word:
+        raise ValueError(f"Use the selected trigger {word!r} or omit --trigger.")
+    frames = selection.get("frames")
+    if not isinstance(frames, list) or not frames:
+        raise ValueError("No frames selected in selection.json.")
+
+    images = output / "images"
+    images.mkdir()
+    names, hashes = set(), set()
+    pairs = []
+    for frame in frames:
+        if not isinstance(frame, dict):
+            raise ValueError("Expected a frame object in selection.json.")
+        name = frame.get("image")
+        if not isinstance(name, str) or not re.fullmatch(r"[\w-][\w .-]*\.png", name, re.I):
+            raise ValueError(f"Expected a PNG filename without a folder in selection.json: {name}")
+        digest = frame.get("sha256")
+        raw = _checked(source, name, digest)
+        if name.casefold() in names or digest in hashes:
+            raise ValueError(f"Duplicate selected image: {name}")
+        names.add(name.casefold())
+        hashes.add(digest)
+        with Image.open(io.BytesIO(raw)) as image:
+            if image.format != "PNG":
+                raise ValueError(f"Expected a PNG image: {name}")
+            image.verify()
+        target = images / name
+        sidecar = target.with_suffix(".txt")
+        caption = _path(source, sidecar.name).read_bytes()
+        text = caption.decode("utf-8-sig").rstrip("\r\n")
+        if text != frame.get("caption") or text.split(",", 1)[0].strip() != word:
+            raise ValueError(f"Caption or trigger disagrees with selection.json: {sidecar.name}")
+        target.write_bytes(raw)
+        sidecar.write_bytes(caption)
+        pairs.append(
+            dict(
+                file_name=name,
+                source=str(source / name),
+                origin_hash=digest,
+                text=text,
+                look=frame.get("look"),
+                pose=frame.get("pose"),
+                framing="close-up" if frame.get("pose") == "CLOSE_UP" else "full body",
+                crop=None,
+                flags=[],
+                excluded=False,
+            )
+        )
+    write_pairs(output, pairs)
+    return word, pairs
 
 
 def trigger_word(rows, name):
@@ -207,7 +270,7 @@ def backdrop_mask(image):
 
 def weight_backdrops(output, pairs):
     """AI Toolkit reads loss masks by file stem from a separate folder."""
-    white = [p for p in pairs if "white background" in p["text"].lower()]
+    white = {p["file_name"] for p in pairs if "white background" in p["text"].lower()}
     mixed = len(white) < 3 or len(white) < len(pairs) * 0.8
     if mixed and not any(p.get("head_attenuation_end") for p in pairs):
         return 0
@@ -216,11 +279,12 @@ def weight_backdrops(output, pairs):
     count = 0
     for item in pairs:
         cut = item.get("head_attenuation_end", 0)
-        if not cut and (mixed or item not in white):
+        on_white = item["file_name"] in white
+        if not cut and (mixed or not on_white):
             continue
         path = output / "images" / item["file_name"]
         with Image.open(path) as image:
-            mask = backdrop_mask(image) if item in white else None
+            mask = backdrop_mask(image) if on_white else None
             if cut:
                 # Alternate hairstyles can contribute the pose without dominating identity.
                 if not isinstance(cut, (int, float)) or not 0 < cut <= 0.5:

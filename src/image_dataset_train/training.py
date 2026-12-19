@@ -24,6 +24,7 @@ from image_dataset_train.training_pairs import (
     prepare_pairs,
     read_pairs,
     scene_warning,
+    stage_curated,
     trigger_word,
     weight_backdrops,
 )
@@ -129,6 +130,11 @@ def _training_config(args, model: Path, output: Path, settings: ExportConfig) ->
 
 
 def train_lora(args) -> int:
+    if args.preset == "curated":
+        if not args.source:
+            raise ValueError("Use --preset curated with the folder containing selection.json.")
+        if args.workspace or args.captions:
+            raise ValueError("Curated pairs are already prepared. Omit --workspace and --captions.")
     if args.from_checkpoint and not args.refine_run:
         raise ValueError("--from-checkpoint needs --refine-run from the same training run.")
     if args.quick:
@@ -164,7 +170,12 @@ def train_lora(args) -> int:
         raise ValueError("Choose an output outside the source or export.")
     if args.preset:
         output.mkdir(parents=True)
-        report(output, "Preparing", "Checking your images and captions for quality and duplicates.")
+        message = (
+            "Checking selected images and captions against selection.json."
+            if args.preset == "curated"
+            else "Checking your images and captions for quality and duplicates."
+        )
+        report(output, "Preparing", message)
     try:
         return _run(args, model, output, python, toolkit, managed)
     except TrainingStopped:
@@ -253,6 +264,18 @@ def _run(args, model, output, python, toolkit, managed):
             item["file_name"]: item["text"] for item in pairs if not item.get("added_reference")
         }
         train = sum(not item["crop"] for item in pairs)
+    elif args.preset == "curated":
+        export = args.source.expanduser().resolve(strict=True)
+        args.trigger, pairs = stage_curated(export, output, args.trigger)
+        settings = ExportConfig(validation_ratio=0)
+        metadata = dict(
+            source=str(export),
+            preset="curated",
+            held_out=0,
+            traits=[],
+            warning=scene_warning(pairs),
+        )
+        train = len(pairs)
     else:
         export, settings, metadata, train = _prepare_export(args, output, managed)
     validation = metadata["held_out"]
@@ -277,7 +300,10 @@ def _run(args, model, output, python, toolkit, managed):
         if clean and not args.refine_run:
             fit_captions()
         if args.review_before_training:
-            review(output, read_pairs(output), metadata["warning"])
+            pairs = read_pairs(output)
+            if args.preset == "curated" and not args.refine_run:
+                previous = {p["file_name"]: p["text"] for p in pairs}
+            review(output, pairs, metadata["warning"])
         kept = apply_review(output, args.trigger if clean and not args.refine_run else None)
         if (
             clean
@@ -316,7 +342,9 @@ def _run(args, model, output, python, toolkit, managed):
             for key in ("flip_x", "caption_dropout_rate"):
                 if key in prior_data:
                     task["datasets"][0][key] = prior_data[key]
-        if args.preset == "character":
+        if args.preset in ("character", "curated") or any(
+            p.get("head_attenuation_end") for p in kept
+        ):
             metadata["background_masks"] = weight_backdrops(output, kept)
             if metadata["background_masks"]:
                 task["datasets"][0].update(

@@ -176,3 +176,19 @@ def test_recheck_one_prompt_and_seed_then_expand_without_repeating(previous, mon
         match.compare(*args, prompt_number=0)
     with pytest.raises(ValueError, match="Seed 41"):
         match.compare(*args, seed=41)
+
+    # A sweep with another checkpoint in the middle can satisfy a later individual retry.
+    sweep = dict(record, rows=[record["rows"][0], {"step": 87, "run": "other"}, record["rows"][1]])
+    sweep["prompts"] = ["another pose"]
+    sweep["settings"] = dict(record["settings"], prompt="another pose")
+    images = [Image.new("RGB", (8, 8), (i, 0, 0)) for i in range(4)]
+    engine.save_grid(args[0], sweep, images)
+    available = {}
+    retry = dict(sweep, rows=record["rows"])
+    match._existing(args[0], retry, available)
+    with Image.open(available[("another pose", 137)]) as im:
+        assert im.getpixel((0, 0))[0] == 3
+    changed = dict(retry, settings=dict(retry["settings"], pose_steps=6))
+    incompatible = {}
+    match._existing(args[0], changed, incompatible)
+    assert not incompatible
